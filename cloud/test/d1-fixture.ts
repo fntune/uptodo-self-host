@@ -9,7 +9,7 @@ export async function d1Fixture() {
     configPath: fileURLToPath(new URL("d1-fixture.json", import.meta.url)),
     persist: false,
   });
-  const db = d1Database(env.DB, env.SETUP);
+  const db = d1Database(env);
   try {
     const dir = new URL("../d1/", import.meta.url);
     const files = (await readdir(dir)).filter(name => name.endsWith(".sql")).sort();

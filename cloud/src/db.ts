@@ -1,12 +1,12 @@
 import { Pool } from "pg";
 import { neon } from "@neondatabase/serverless";
 import { z } from "zod";
-import type { D1Database, R2Bucket } from "@cloudflare/workers-types/latest/index.js";
+import type { R2Bucket } from "@cloudflare/workers-types/latest/index.js";
 
 type Rows = Record<string, unknown>[];
 export interface Statement { text: string; params?: unknown[] }
 export interface Connection {
-  readonly d1?: D1Database;
+  readonly d1?: true;
   query(text: string, params?: unknown[]): Promise<Rows>;
 }
 export interface Database extends Connection {
