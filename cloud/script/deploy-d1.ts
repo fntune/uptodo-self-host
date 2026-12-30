@@ -20,11 +20,13 @@ if (!buckets.some(b => b.binding === "MEDIA") || !buckets.some(b => b.binding ==
     new Set(buckets.map(b => b.bucket_name)).size !== buckets.length) {
   throw new Error("Use separate private buckets for SETUP and MEDIA.");
 }
-const name = label.parse(process.env.WORKERS_CI_OVERRIDE_NAME ?? manifest.name);
 const environment = z.object({
   CLOUDFLARE_ACCOUNT_ID: z.string().regex(/^[a-f0-9]{32}$/),
   CLOUDFLARE_API_TOKEN: z.string().min(1),
+  WRANGLER_CI_OVERRIDE_NAME: label.optional(),
 }).parse(process.env);
+// Workers Builds can override the repository name when it deploys the Worker.
+const name = environment.WRANGLER_CI_OVERRIDE_NAME ?? manifest.name;
 
 async function account(path: string) {
   const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + environment.CLOUDFLARE_ACCOUNT_ID + path, {
@@ -53,7 +55,7 @@ function wrangler(...command: string[]) {
   execFileSync("wrangler", [...command, ...args], { stdio: "inherit" });
 }
 wrangler("d1", "migrations", "apply", "DB", "--remote");
-const deployArgs = ["deploy", "--var", "UPTODO_ORIGIN:" + origin];
+const deployArgs = ["deploy", "--name", name, "--var", "UPTODO_ORIGIN:" + origin];
 if (secrets.has("UPTODO_CAPTURE_V2_KEY")) {
   wrangler(...deployArgs);
 } else {

@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc --noEmit",
     "build:worker": "tsc --noEmit -p worker/tsconfig.json",
-    "check:worker": "wrangler deploy --dry-run --config ../wrangler.jsonc --outdir ../build/worker",
+    "check:worker": "wrangler deploy --dry-run --config ../wrangler.postgres.jsonc --outdir ../build/worker",
     "test": "vitest run",
     "dev": "tsx src/dev.ts",
     "migrate": "tsx script/migrate.ts",
