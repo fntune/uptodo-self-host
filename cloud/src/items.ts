@@ -7,6 +7,7 @@ import { recordGrant } from "./grants.js";
 import { workspaceProtocol } from "./workspace.js";
 
 export const workspaceWriteLock = "SELECT pg_advisory_xact_lock(hashtextextended($1, 450287))";
+export const plainExcerptOptions = 'StartSel="",StopSel="",MaxWords=40,MinWords=12';
 export { ID, Kind, Fields, CloudItem, Mutation };
 export class Conflict extends Error {
   constructor(readonly current: CloudItem | undefined) { super("This item changed. Read its current version before updating it."); }
@@ -49,7 +50,7 @@ export class Items {
   async search(query: string, limit = 20): Promise<(CloudItem & { snippet: string })[]> {
     const rows = await this.db.query(`SELECT id,kind,fields,version,deleted,
       ts_headline('english',coalesce(fields->>'body',''),websearch_to_tsquery('english',$2),
-        'StartSel="",StopSel="",MaxWords=40,MinWords=12') AS snippet
+        '${plainExcerptOptions}') AS snippet
       FROM cloud_items WHERE workspace=$1 AND ${visible} AND search @@ websearch_to_tsquery('english',$2)
       ORDER BY ts_rank_cd(search,websearch_to_tsquery('english',$2)) DESC,version DESC LIMIT $3`, [this.workspace, query, limit]);
     return z.array(CloudItem.extend({ snippet: z.string() })).parse(rows);

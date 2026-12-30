@@ -108,7 +108,9 @@ it("paginates all 93 matches and keeps project boundaries across MCP tools and r
 
 it("retrieves the actual matched evidence with an HTTPS citation and checks its parent", async () => {
   const found = await client.callTool({ name: "search", arguments: { query: "manipulator" } });
-  expect(found.structuredContent).toMatchObject({ results: [{ id: "clip", evidenceId: evidence }] });
+  expect(found.structuredContent).toMatchObject({
+    results: [{ id: "clip", evidenceId: evidence, snippet: "Manipulator visible at eleven seconds" }],
+  });
   const response = await client.callTool({ name: "fetch", arguments: { id: "clip", evidenceId: evidence } });
   expect(response.structuredContent).toMatchObject({ text: "Manipulator visible at eleven seconds", url: origin + "/app#item/clip" });
   expect((await client.callTool({ name: "fetch", arguments: { id: "task", evidenceId: evidence } })).isError).toBe(true);

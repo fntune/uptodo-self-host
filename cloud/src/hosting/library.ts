@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Connection } from "../db.js";
-import { CloudItem, ID, Kind } from "../items.js";
+import { CloudItem, ID, Kind, plainExcerptOptions } from "../items.js";
 import { currentEvidence, evidenceId, joinedEvidence } from "../enrichment/evidence.js";
 import { coverage } from "../enrichment/model.js";
 
@@ -108,7 +108,7 @@ export class Library {
         SELECT DISTINCT ON (id) * FROM hits ORDER BY id,priority DESC,"evidenceId","occurrenceId" LIMIT $5
       )
       SELECT s.id,s.version,s."evidenceId",s."occurrenceId",i.kind,coalesce(i.fields->>'title','Untitled') AS title,
-        ts_headline('english',s.body,terms.english,'StartSel=,StopSel=,MaxWords=40,MinWords=12') AS snippet
+        ts_headline('english',s.body,terms.english,'${plainExcerptOptions}') AS snippet
       FROM selected s JOIN cloud_items i ON i.id=s.id AND i.workspace=$1 CROSS JOIN terms ORDER BY s.id`,
     [...this.keys, query, after, limit]);
     return z.array(match).parse(rows);

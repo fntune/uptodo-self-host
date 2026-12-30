@@ -112,7 +112,9 @@ try {
   const requestId = randomUUID();
   check(!(await client.callTool({ name: "capture", arguments: { requestId, kind: "note", title: "Verification fixture", body: "A lighthouse guides a fictional expedition." } })).isError, "Remote capture failed");
   const found = await client.callTool({ name: "search", arguments: { query: "lighthouse" } });
-  check(JSON.stringify(found).includes(requestId), "Remote search missed the capture");
+  check(z.object({ results: z.array(z.object({
+    id: z.literal(requestId), snippet: z.literal("A lighthouse guides a fictional expedition."),
+  })).length(1) }).safeParse(found.structuredContent).success, "Remote search missed the capture or changed its excerpt");
   check(JSON.stringify(await client.callTool({ name: "fetch", arguments: { id: requestId } })).includes("fictional expedition"), "Source fetch failed");
   const downloaded = await fetch(`${origin}/api/items?after=0`, { headers: { Authorization: `Bearer ${device.token}` } });
   check(JSON.stringify(await downloaded.json()).includes(requestId), "Native change feed missed the remote capture");
