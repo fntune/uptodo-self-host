@@ -85,9 +85,12 @@ it("rejects invalid addresses and databases before it saves anything", async con
     await expect(prepareHosting({ ...input, origin }, home)).rejects.toThrow("exact HTTPS");
   }
   for (const databaseUrl of ["", "https://db.example.com", "postgres://host/db", "postgres://user:pass@host/?sslmode=require",
-    "postgres://user:pass@host/db?sslmode=disable", "postgres://user:pass@host/db?sslmode=require&sslmode=disable"]) {
+    "postgres://user:pass@host/db?sslmode=disable", "postgres://user:pass@host/db?sslmode=require&sslmode=disable",
+    input.databaseUrl + "&host=local", input.databaseUrl + "&ssl=false"]) {
     await expect(prepareHosting({ ...input, databaseUrl }, home)).rejects.toThrow("PostgreSQL URL");
   }
+  const local = input.databaseUrl.replace("db.example.com", "localhost");
+  await expect(prepareHosting({ ...input, provider: "vercel", databaseUrl: local }, home)).rejects.toThrow("PostgreSQL URL");
   await expect(prepareHosting({ ...input, provider: "unknown" }, home)).rejects.toThrow("Choose");
   expect(await readdir(home)).toEqual([]);
 });

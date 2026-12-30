@@ -1,6 +1,7 @@
 import { BlobNotFoundError, BlobPreconditionFailedError, del, head, put } from "@vercel/blob";
 import { z } from "zod";
 import { database } from "../db.js";
+import { isPostgresUrl } from "./postgres-url.js";
 import type { SetupStore } from "./vercel-setup.js";
 
 const setupFile = "UPTODO-SETUP.txt";
@@ -8,7 +9,7 @@ const installation = z.object({
   VERCEL_ENV: z.literal("production"),
   VERCEL_PROJECT_ID: z.string().regex(/^prj_[a-zA-Z0-9_-]+$/),
   VERCEL_PROJECT_PRODUCTION_URL: z.string().regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i),
-  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, hostname: /\.neon\.tech$/ }),
+  DATABASE_URL: z.string().refine(value => isPostgresUrl(value, "vercel")),
   BLOB_STORE_ID: z.string().regex(/^store_[a-zA-Z0-9_-]+$/),
 });
 
@@ -23,15 +24,13 @@ export function vercelMode(env: NodeJS.ProcessEnv) {
 export function installationTarget(env: NodeJS.ProcessEnv) {
   const result = installation.safeParse(env);
   if (!result.success) {
-    const fields = result.error.issues.map(issue => issue.path.join(".")).join(", ");
-    throw new Error("Check the production project, Neon and private Blob connections. Missing or invalid settings include " + fields);
+    const fields = result.error.issues.map(issue => issue.path.join("."));
+    const hint = fields.includes("DATABASE_URL")
+      ? " Use a remote PostgreSQL URL with a user, password, one database and TLS (sslmode=require, verify-ca or verify-full)."
+      : "";
+    throw new Error("Check the production project settings for " + fields.join(", ") + "." + hint);
   }
   const settings = result.data;
-  const url = new URL(settings.DATABASE_URL);
-  if (!url.password) throw new Error("Select the standard Neon database credentials so the production build can run migrations.");
-  if (!["require", "verify-ca", "verify-full"].includes(url.searchParams.get("sslmode") ?? "")) {
-    throw new Error("The Neon connection must require TLS.");
-  }
   return {
     projectId: settings.VERCEL_PROJECT_ID,
     origin: "https://" + settings.VERCEL_PROJECT_PRODUCTION_URL,

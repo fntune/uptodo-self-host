@@ -7,6 +7,7 @@ import { Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
+import { isPostgresUrl } from "../src/hosting/postgres-url.js";
 import { stagingWorker } from "../src/hosting/staging.js";
 
 const providerSchema = z.enum(["cloudflare", "vercel"]);
@@ -27,11 +28,7 @@ function validate(input: SetupInput) {
   if (origin?.protocol !== "https:" || origin.origin !== input.origin || input.origin.includes(",")) {
     throw new SetupError("Use the exact HTTPS origin without a path, trailing slash, query or fragment.");
   }
-  const db = URL.parse(input.databaseUrl);
-  if (!db || !["postgres:", "postgresql:"].includes(db.protocol) || !db.hostname ||
-      !db.username || !db.password || !/^\/[^/]+$/.test(db.pathname) || db.hash ||
-      db.searchParams.getAll("sslmode").length !== 1 || db.searchParams.has("ssl") ||
-      /\s/.test(input.databaseUrl) || !["require", "verify-ca", "verify-full"].includes(db.searchParams.get("sslmode") ?? "")) {
+  if (!isPostgresUrl(input.databaseUrl, provider.data)) {
     throw new SetupError("Use your PostgreSQL URL with a user, password, database and sslmode=require or stricter.");
   }
   return { provider: provider.data, origin: origin.origin, databaseUrl: input.databaseUrl };

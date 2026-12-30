@@ -14,10 +14,14 @@ Keep the Worker name, account subdomain, D1 database, private media bucket and c
 
 ## Install from the Vercel dashboard
 
-1. Select **Deploy to Vercel** in the [hosting guide](https://uptodo.ai/hosting#vercel) or the [public server template](https://github.com/fntune/uptodo-self-host). Choose your personal Git account and a new repository.
-2. Select a new Neon Free database and a new **private** Vercel Blob store. Keep the [default Neon credentials](https://neon.com/docs/guides/vercel-managed-integration). The optional token authentication mode cannot run migrations during the build. Vercel provides the database connection and temporary credentials for Blob storage. Review and confirm both connections.
-3. Wait for the production deployment. It creates the PostgreSQL tables and generates the keys. You do not need to enter keys or run terminal commands.
-4. Open the private Blob store in your Vercel project. Download `UPTODO-SETUP.txt` to create your account.
+Choose a database in the [hosting guide](https://uptodo.ai/hosting#vercel) or the [public server template](https://github.com/fntune/uptodo-self-host).
+
+- **Deploy to Vercel** creates a Neon Free database by default. Keep the [standard credentials](https://neon.com/docs/guides/vercel-managed-integration) so the build can run migrations.
+- **Use my PostgreSQL** requests a connection URL in Vercel. Prepare an empty PostgreSQL 17 or 18 database that Vercel can reach. Use a dedicated role with permission to create and update tables. Paste the URL into `DATABASE_URL` in Vercel. Include a username, password, host, database name and `sslmode=require` or stricter for an encrypted connection. Encode any special characters in the credentials. Keep the URL private.
+
+1. Choose your personal Git account and a new private repository. Confirm the **private** Vercel Blob store. Use a new store for each installation.
+2. Wait for deployment. UpTodo creates the tables and generates the keys. Neither option requires a terminal.
+3. Download `UPTODO-SETUP.txt` from the private store and [create your first account](#use-the-setup-file).
 
 Only the production deployment initializes the server. The installer checks that the database is empty on first use and records the Vercel project ID. For updates, deploy the same project with the original database and store. The installer keeps the capture key in the database. If you already configured PostgreSQL manually, keep your settings and use the [terminal instructions](#install-the-postgresql-server-from-a-terminal).
 
@@ -75,7 +79,7 @@ The second command tests attachments through the deployed API. It creates two so
 
 ## Customize the deployment buttons
 
-Both buttons use the public server template. To change the source for both, set `UPTODO_CLOUDFLARE_TEMPLATE_URL` to the public GitHub or GitLab repository URL before building the site. An empty value hides both buttons. The [Vercel button](https://vercel.com/docs/deploy-button/source) requests a new Neon database and a private Blob store. The [Cloudflare installer](https://developers.cloudflare.com/workers/platform/deploy-buttons/) uses the D1 bindings and the commands in the public repository. Do not add local environment examples to the root of that template. They add manual fields to the installer.
+All deployment buttons use the public server template. To change their source, set `UPTODO_CLOUDFLARE_TEMPLATE_URL` to the public GitHub or GitLab repository URL before building the site. An empty value hides all deployment buttons. Both [Vercel buttons](https://vercel.com/docs/deploy-button/source) request a private Blob store. Only the default requests Neon. The other button passes the [environment variable name](https://vercel.com/docs/deploy-button/environment-variables) to Vercel. Never put a database URL or credentials in the button link. The [Cloudflare installer](https://developers.cloudflare.com/workers/platform/deploy-buttons/) uses the D1 bindings and the commands in the public repository. Do not add local environment examples to the root of that template. They add manual fields to the installer.
 
 The server stores request counts in PostgreSQL so that all instances apply the same limits. This is distributed rate limiting. Each sign-in and authorization route permits 20 requests per minute per client address. Registration also permits 20 per hour. Authorization permits 100 per 15 minutes. Token exchange and revocation each permit 50 per 15 minutes. Only the Worker uses the client address that Cloudflare provides.
 

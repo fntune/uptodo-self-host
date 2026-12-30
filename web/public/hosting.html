@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Host your own server — UpTodo</title>
-  <meta name="description" content="Deploy UpTodo to Cloudflare with D1 or to Vercel with Neon and private Blob storage. You can also use your own PostgreSQL database.">
+  <meta name="description" content="Deploy UpTodo to Cloudflare with D1 or to Vercel with Neon or your own PostgreSQL database.">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -19,6 +19,11 @@
     .hosts a, .guide .button { min-height: 44px; font-size: 14px; text-decoration: none; margin-top: 0; }
     .hosts a:not(.button) { display: grid; place-items: center; text-decoration: underline; text-underline-offset: 3px; }
     .guide .button { margin-bottom: 16px; }
+    .databases { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; margin-bottom: 16px; }
+    .databases > div { display: flex; flex-direction: column; align-items: start; }
+    .guide .databases h3 { margin-top: 0; }
+    .guide .databases .button { margin-top: auto; white-space: normal; }
+    .databases .button:not(.primary):hover { background: var(--side); }
     .guide { display: grid; grid-template-columns: 1fr 2fr; gap: 48px; padding: 42px 0; border-top: 1px solid var(--line); }
     .guide h2 { margin: 10px 0 0; font-size: 24px; letter-spacing: -.7px; }
     .guide h3 { margin: 24px 0 10px; font-size: 17px; }
@@ -35,7 +40,7 @@
     .guide a { text-decoration: underline; text-underline-offset: 3px; }
     .guide .note { color: var(--muted); font-size: 13px; }
     @media (max-width: 800px) {
-      .hero, .guide { grid-template-columns: 1fr; gap: 24px; }
+      .hero, .guide, .databases { grid-template-columns: 1fr; gap: 24px; }
       .guide { padding: 32px 0; }
       .hero h1 { font-size: clamp(40px, 10vw, 54px); }
     }
@@ -74,17 +79,35 @@
     </section>
 
     <section class="guide" id="vercel" tabindex="-1">
-      <div><span class="number">02 / NEW SERVER</span><h2>Vercel with Neon</h2></div>
+      <div><span class="number">02 / NEW SERVER</span><h2>Vercel</h2></div>
       <div>
-        <!-- Vercel template -->
-        <ol>
-          <li>Choose your personal Git account and a new repository. Select a new Neon Free database and a new <strong>private</strong> Vercel Blob store. Review the resources and confirm in Vercel.</li>
-          <li>Keep the default Neon credentials. The production deployment creates the tables and generates the keys. You do not need to enter any keys.</li>
-          <li>Open the private Blob store in your Vercel project. Download <code>UPTODO-SETUP.txt</code>. Use its link or key to <a href="#connect">create your account</a>.</li>
-        </ol>
-        <p class="note">The button starts with an empty database. To keep your existing PostgreSQL database and keys, use the <a href="#setup">terminal instructions</a>.</p>
+        <div class="databases">
+          <div>
+            <h3>Neon Free (default)</h3>
+            <p>Start with a new database. Choose the free plan and keep the default database credentials.</p>
+            <!-- Vercel template -->
+          </div>
+          <div id="postgres" tabindex="-1">
+            <h3>Bring your own PostgreSQL</h3>
+            <p>Use an empty PostgreSQL 17 or 18 database. Enter its connection URL in Vercel when prompted.</p>
+            <!-- PostgreSQL template -->
+          </div>
+        </div>
         <details>
-          <summary>Deploy with your own PostgreSQL settings</summary>
+          <summary>Which PostgreSQL connection URL do I need?</summary>
+          <p>Use a dedicated database that Vercel can reach. The user must be able to create tables. Copy the URL from your provider and paste it into <code>DATABASE_URL</code> in Vercel. Keep it private.</p>
+          <p>Include the username, password, host, database name and <code>sslmode=require</code> or stricter. This setting requires an encrypted connection (TLS).</p>
+          <p><code>postgresql://user:password@host:5432/uptodo?sslmode=require</code></p>
+        </details>
+        <h3>Finish setup in Vercel</h3>
+        <ol>
+          <li>Choose your personal Git account and a new private repository. Confirm the database choice and a <strong>private</strong> Vercel Blob store.</li>
+          <li>Wait for deployment. UpTodo creates the tables and generates the keys.</li>
+          <li>Open the private store in your Vercel project. Download <code>UPTODO-SETUP.txt</code>. Use its link or key to <a href="#connect">create your account</a>.</li>
+        </ol>
+        <p class="note">For updates, redeploy the same project with its original database and store. To keep a server you configured manually, use the <a href="#setup">terminal instructions</a>.</p>
+        <details>
+          <summary>Deploy with manual settings</summary>
           <p>First <a href="#setup">prepare your server</a> and select <code>vercel</code> in the terminal.</p>
           <ol>
             <li>Import your copy of the project into your Vercel account. Use the repository root. Assign the production domain that matches your server origin.</li>
@@ -99,7 +122,7 @@
     <section class="guide" id="setup" tabindex="-1">
       <div><span class="number">03 / POSTGRESQL</span><h2>Terminal setup</h2></div>
       <div>
-        <p>Use this option for your own PostgreSQL database. For a new server, you can use <a href="#cloudflare">Cloudflare with D1</a> or <a href="#vercel">Vercel with Neon</a>.</p>
+        <p>Use this option to manage your own keys. For automatic setup, choose <a href="#cloudflare">Cloudflare with D1</a> or <a href="#vercel">Vercel with PostgreSQL</a>.</p>
         <p>Extract the server package. Choose the final HTTPS address, such as <code>https://notes.example.com</code>. Omit the trailing slash and any path. This address is the server origin.</p>
         <p>Use a PostgreSQL 17 or 18 database you control. Get its connection URL with a username, password, database name and <code>sslmode=require</code> or stricter. See <a href="https://neon.com/faqs/find-database-url-neon">Find your Neon connection URL</a>.</p>
         <p>For a new installation, use Node.js 22.20 or later in the 22 series and pnpm 10.17. Run these commands from the repository root.</p>
@@ -107,7 +130,7 @@
 pnpm --filter @uptodo/cloud exec tsx script/hosting.ts</code></pre>
         <p>Choose <code>cloudflare</code> or <code>vercel</code>. Enter the address and paste the database URL at the hidden prompt. The command saves a private <code>secrets.json</code> file in your home directory.</p>
         <p>Back up the file securely. For updates, use your original settings and capture key. Back up the database and run the migration command from the terminal.</p>
-        <p>For <a href="#vercel">Vercel</a>, open <strong>Deploy with your own PostgreSQL settings</strong>. For Cloudflare, follow the printed Wrangler commands to sign in, create the private media bucket and queue, build and deploy. In the public server package, use <code>--config ../wrangler.postgres.jsonc</code> from the cloud directory. Attach your domain and check the queue and daily schedule. Then <a href="#connect">create your account</a>.</p>
+        <p>For <a href="#vercel">Vercel</a>, open <strong>Deploy with manual settings</strong>. For Cloudflare, follow the printed Wrangler commands to sign in, create the private media bucket and queue, build and deploy. In the public server package, use <code>--config ../wrangler.postgres.jsonc</code> from the cloud directory. Attach your domain and check the queue and daily schedule. Then <a href="#connect">create your account</a>.</p>
         <details>
           <summary>Optional R2 access for a separate file processor</summary>
           <p>If you process files outside Cloudflare, set <code>UPTODO_MEDIA_PROVIDER=r2</code> on that process. Set <code>UPTODO_MEDIA_BUCKET</code> to the media bucket name, <code>UPTODO_MEDIA_REGION=auto</code> and <code>UPTODO_MEDIA_S3_ENDPOINT</code> to its HTTPS S3 endpoint.</p>

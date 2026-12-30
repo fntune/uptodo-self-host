@@ -4,6 +4,12 @@ import type { Database } from "../src/db.js";
 import { readVercel } from "../src/hosting/vercel-setup.js";
 import { schemaScripts } from "../src/migrations.js";
 
+export class OccupiedDatabaseError extends Error {
+  constructor() {
+    super("Use an empty PostgreSQL database for a new Vercel installation. No tables were changed.");
+  }
+}
+
 export async function initializeVercel(db: Database, projectId: string): Promise<void> {
   if (!projectId.trim()) throw new Error("A Vercel project ID is required.");
   const scripts = await schemaScripts();
@@ -25,7 +31,7 @@ export async function initializeVercel(db: Database, projectId: string): Promise
     if (state.installed) {
       await readVercel(tx, projectId);
     } else {
-      if (state.occupied) throw new Error("Use an empty PostgreSQL database for a new Vercel installation.");
+      if (state.occupied) throw new OccupiedDatabaseError();
       await tx.query(`
         CREATE TABLE cloud_vercel_installation (
           id smallint PRIMARY KEY CHECK (id=1),

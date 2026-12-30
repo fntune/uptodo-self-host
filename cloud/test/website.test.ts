@@ -80,9 +80,12 @@ async function buildGuide(template?: string) {
 }
 
 function expectVercelButtons(document: Document, repo: string) {
+  const selector = 'a[href^="https://vercel.com/new/clone?"]';
+  expect(document.querySelectorAll(selector)).toHaveLength(3);
   for (const section of [".hero", "#vercel"]) {
-    const button = document.querySelector(`${section} a[href^="https://vercel.com/new/clone?"]`);
+    const button = document.querySelector(`${section} ${selector}`);
     expect(button?.textContent).toBe("Deploy to Vercel");
+    expect(button?.classList.contains("primary")).toBe(true);
     const { searchParams } = new URL(button?.getAttribute("href") ?? "");
     expect([...searchParams.keys()]).toEqual(["repository-url", "stores"]);
     expect(searchParams.get("repository-url")).toBe(repo);
@@ -91,6 +94,15 @@ function expectVercelButtons(document: Document, repo: string) {
       { type: "blob", access: "private" },
     ]);
   }
+  const own = document.querySelector(`#postgres ${selector}`);
+  expect(own?.textContent).toBe("Use my PostgreSQL");
+  const { searchParams } = new URL(own?.getAttribute("href") ?? "");
+  expect([...searchParams.keys()].sort()).toEqual(["env", "envDescription", "envLink", "repository-url", "stores"]);
+  expect(searchParams.get("repository-url")).toBe(repo);
+  expect(searchParams.get("env")).toBe("DATABASE_URL");
+  expect(searchParams.get("envDescription")).toContain("empty PostgreSQL");
+  expect(searchParams.get("envLink")).toBe("https://uptodo.ai/hosting#postgres");
+  expect(JSON.parse(searchParams.get("stores") ?? "null")).toEqual([{ type: "blob", access: "private" }]);
 }
 
 describe("self-hosting guide", () => {
