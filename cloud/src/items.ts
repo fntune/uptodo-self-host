@@ -47,7 +47,11 @@ export class Items {
     return z.array(CloudItem).parse(await this.db.query("SELECT id,kind,fields,version,deleted FROM cloud_items WHERE workspace=$1 AND NOT deleted AND ($2::text IS NULL OR kind=$2) ORDER BY version DESC LIMIT $3", [this.workspace, kind ?? null, limit]));
   }
   async search(query: string, limit = 20): Promise<(CloudItem & { snippet: string })[]> {
-    const rows = await this.db.query(`SELECT id,kind,fields,version,deleted,ts_headline('english',coalesce(fields->>'body',''),websearch_to_tsquery('english',$2),'StartSel=,StopSel=,MaxWords=40,MinWords=12') AS snippet FROM cloud_items WHERE workspace=$1 AND ${visible} AND search @@ websearch_to_tsquery('english',$2) ORDER BY ts_rank_cd(search,websearch_to_tsquery('english',$2)) DESC,version DESC LIMIT $3`, [this.workspace, query, limit]);
+    const rows = await this.db.query(`SELECT id,kind,fields,version,deleted,
+      ts_headline('english',coalesce(fields->>'body',''),websearch_to_tsquery('english',$2),
+        'StartSel="",StopSel="",MaxWords=40,MinWords=12') AS snippet
+      FROM cloud_items WHERE workspace=$1 AND ${visible} AND search @@ websearch_to_tsquery('english',$2)
+      ORDER BY ts_rank_cd(search,websearch_to_tsquery('english',$2)) DESC,version DESC LIMIT $3`, [this.workspace, query, limit]);
     return z.array(CloudItem.extend({ snippet: z.string() })).parse(rows);
   }
   async put(id: string, mutation: Mutation): Promise<CloudItem> {

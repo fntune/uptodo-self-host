@@ -77,6 +77,13 @@ async function authorize(scope: string) {
   return { ...result, clientId: client.client_id, exchange };
 }
 describe("selected cloud workspace", () => {
+  it("returns plain text around a matching word in a search excerpt", async () => {
+    const items = new Items(db, "excerpt-test");
+    const body = "Test note for the robotics video collection.";
+    const note = await items.capture("note", { title: "Launch", body });
+    expect(await items.search("robotics")).toMatchObject([{ id: note.id, snippet: body }]);
+  });
+
   it("preserves revisions, rejects stale edits and purges content when unshared", async () => {
     const items = new Items(db, "revision-test");
     const initial = await items.capture("note", { title: "Reading notes", body: "Original" });
