@@ -1,0 +1,8 @@
+Rune Icons
+https://github.com/Nexvyn/runeicons
+Revision: f649e467d1bc9f272aae3f8daa329d4c924e7340
+Licensed under Apache License 2.0; see LICENSE.
+
+UpTodo uses a subset of the normal (outline) icons. Original SVGs are included
+in svg/. The shared renderer preserves paths and 2 px strokes, inherits color
+through currentColor, and adds decorative accessibility attributes.

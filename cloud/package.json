@@ -1,0 +1,44 @@
+{
+  "name": "@uptodo/cloud",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.17.0",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "build:worker": "tsc --noEmit -p worker/tsconfig.json",
+    "check:worker": "wrangler deploy --dry-run --config ../wrangler.jsonc --outdir ../build/worker",
+    "test": "vitest run",
+    "dev": "tsx src/dev.ts",
+    "migrate": "tsx script/migrate.ts",
+    "enrich": "tsx script/enrich.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1165.0",
+    "@aws-sdk/s3-request-presigner": "3.1165.0",
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "@mozilla/readability": "0.6.0",
+    "@neondatabase/serverless": "^1.0.2",
+    "@uptodo/protocol": "workspace:*",
+    "@vercel/blob": "2.9.0",
+    "@vercel/queue": "0.12.1",
+    "express": "5.2.1",
+    "express-rate-limit": "8.7.0",
+    "linkedom": "0.18.15",
+    "pg": "8.23.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "@electric-sql/pglite": "^0.3.14",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.19.0",
+    "@types/pg": "8.23.1",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3",
+    "vitest": "~3.2.7",
+    "wrangler": "^4.177.0"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "@uptodo/editor",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.17.0",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@tiptap/core": "3.31.3",
+    "@tiptap/extension-image": "3.31.3",
+    "@tiptap/extension-list": "3.31.3",
+    "@tiptap/extension-table": "3.31.3",
+    "@tiptap/markdown": "3.31.3",
+    "@tiptap/pm": "3.31.3",
+    "@tiptap/starter-kit": "3.31.3",
+    "@tiptap/suggestion": "3.31.3",
+    "@uptodo/icons": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "~0.25.12",
+    "jsdom": "~26.1.0",
+    "typescript": "~5.9.3",
+    "vitest": "~3.2.4"
+  },
+  "exports": {
+    "./document": "./src/document.ts",
+    "./host": "./src/host.ts"
+  }
+}

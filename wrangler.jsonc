@@ -1,0 +1,113 @@
+{
+  "name": "uptodo-self-host",
+  "main": "cloud/worker/index.ts",
+  "compatibility_date": "2026-06-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "minify": true,
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "uptodo-media-self-host"
+    }
+  ],
+  "assets": {
+    "directory": "./public",
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": [
+      "/api/*",
+      "/mcp",
+      "/.well-known/*",
+      "/authorize",
+      "/token",
+      "/register",
+      "/consent",
+      "/revoke",
+      "/health",
+      "/connect"
+    ]
+  },
+  "queues": {
+    "producers": [
+      {
+        "binding": "RESEARCH",
+        "queue": "uptodo-research-self-host"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "uptodo-research-self-host",
+        "max_batch_size": 1,
+        "max_retries": 5,
+        "retry_delay": 130
+      }
+    ]
+  },
+  "triggers": {
+    "crons": [
+      "0 2 * * *"
+    ]
+  },
+  "vars": {
+    "UPTODO_AUTH_MODE": "accounts",
+    "TRUST_PROXY": "1"
+  },
+  "env": {
+    "staging": {
+      "name": "uptodo-staging",
+      "workers_dev": true,
+      "preview_urls": false,
+      "r2_buckets": [
+        {
+          "binding": "MEDIA",
+          "bucket_name": "uptodo-media-check"
+        }
+      ],
+      "triggers": {
+        "crons": []
+      },
+      "queues": {
+        "producers": [
+          {
+            "binding": "RESEARCH",
+            "queue": "uptodo-research-staging"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "uptodo-research-staging",
+            "max_batch_size": 1,
+            "max_retries": 5,
+            "retry_delay": 130
+          }
+        ]
+      },
+      "vars": {
+        "UPTODO_AUTH_MODE": "accounts",
+        "UPTODO_STAGING": "1",
+        "TRUST_PROXY": "1"
+      },
+      "secrets": {
+        "required": [
+          "DATABASE_URL",
+          "UPTODO_ORIGIN",
+          "UPTODO_REGISTRATION_KEY",
+          "UPTODO_CAPTURE_V2_KEY",
+          "CRON_SECRET"
+        ]
+      }
+    }
+  },
+  "workers_dev": true,
+  "preview_urls": false,
+  "secrets": {
+    "required": [
+      "DATABASE_URL",
+      "UPTODO_ORIGIN",
+      "UPTODO_REGISTRATION_KEY",
+      "UPTODO_CAPTURE_V2_KEY",
+      "CRON_SECRET"
+    ]
+  }
+}

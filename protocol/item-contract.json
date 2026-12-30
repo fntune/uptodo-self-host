@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "kinds": [
+    "note",
+    "resource",
+    "task",
+    "project",
+    "relation",
+    "card"
+  ],
+  "fields": [
+    "title",
+    "body",
+    "url",
+    "tags",
+    "category",
+    "project",
+    "sourceId",
+    "targetId",
+    "type",
+    "status",
+    "priority",
+    "estimate",
+    "due",
+    "scheduledStart",
+    "scheduledEnd",
+    "inbox",
+    "archived",
+    "starred",
+    "prompt",
+    "answer"
+  ],
+  "limits": {
+    "title": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "body": {
+      "type": "string",
+      "maxLength": 1000000
+    },
+    "url": {
+      "type": "string",
+      "maxLength": 8192
+    },
+    "tags": {
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 100
+      }
+    },
+    "category": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "project": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "sourceId": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "targetId": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "type": {
+      "type": "string",
+      "maxLength": 100
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "next",
+        "scheduled",
+        "later",
+        "done"
+      ]
+    },
+    "priority": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "estimate": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10080
+    },
+    "due": {
+      "type": "number",
+      "minimum": 0
+    },
+    "scheduledStart": {
+      "type": "number",
+      "minimum": 0
+    },
+    "scheduledEnd": {
+      "type": "number",
+      "minimum": 0
+    },
+    "inbox": {
+      "type": "boolean"
+    },
+    "archived": {
+      "type": "boolean"
+    },
+    "starred": {
+      "type": "boolean"
+    },
+    "prompt": {
+      "type": "string",
+      "maxLength": 50000
+    },
+    "answer": {
+      "type": "string",
+      "maxLength": 100000
+    }
+  },
+  "requestBytes": 2097152
+}

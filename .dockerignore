@@ -1,0 +1,16 @@
+**/node_modules
+**/.env*
+**/access.local.txt
+**/.vercel
+build
+public
+target
+.git
+apple/Resources
+apple/UpTodo.xcodeproj
+apple/Packages/UpTodoKit/Artifacts
+apple/Packages/UpTodoKit/Sources/UpTodoKit/Generated
+protocol/dist
+
+.wrangler
+**/.dev.vars*

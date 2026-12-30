@@ -1,0 +1,8 @@
+packages:
+  - cloud
+  - editor
+  - icons
+  - protocol
+  - web
+onlyBuiltDependencies:
+  - esbuild

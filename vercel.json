@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "express",
+  "functions": { "api/research.ts": { "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "uptodo-research" }] } },
+  "regions": ["sin1"],
+  "buildCommand": "pnpm build",
+  "rewrites": [
+    { "source": "/", "has": [{ "type": "host", "value": "app.uptodo.ai" }], "destination": "/app.html" },
+    { "source": "/app", "destination": "/app.html" },
+    { "source": "/hosting", "destination": "/hosting.html" },
+    { "source": "/privacy", "destination": "/privacy.html" },
+    { "source": "/support", "destination": "/support.html" }
+  ],
+  "headers": [
+    { "source": "/(.*)", "headers": [ { "key": "X-Content-Type-Options", "value": "nosniff" }, { "key": "Referrer-Policy", "value": "no-referrer" } ] }
+  ],
+  "crons": [{ "path": "/api/maintenance", "schedule": "0 2 * * *" }]
+}

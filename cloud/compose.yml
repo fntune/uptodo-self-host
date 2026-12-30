@@ -1,0 +1,71 @@
+x-media-env: &media-env
+  UPTODO_MEDIA_PROVIDER: ${UPTODO_MEDIA_PROVIDER:-}
+  UPTODO_MEDIA_BUCKET: ${UPTODO_MEDIA_BUCKET:-}
+  UPTODO_MEDIA_REGION: ${UPTODO_MEDIA_REGION:-}
+  UPTODO_MEDIA_S3_ENDPOINT: ${UPTODO_MEDIA_S3_ENDPOINT:-}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+  AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+  BLOB_READ_WRITE_TOKEN: ${BLOB_READ_WRITE_TOKEN:-}
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: uptodo
+      POSTGRES_DB: uptodo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run setup first}
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./src/schema.sql:/docker-entrypoint-initdb.d/10-uptodo.sql:ro
+      - ./src/enrichment/schema.sql:/docker-entrypoint-initdb.d/20-enrichment.sql:ro
+      - ./src/automation/schema.sql:/docker-entrypoint-initdb.d/30-automation.sql:ro
+      - ./src/hosting/schema.sql:/docker-entrypoint-initdb.d/40-hosting.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U uptodo"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  app:
+    build: &cloud-build
+      context: ..
+      dockerfile: cloud/Dockerfile
+    restart: unless-stopped
+    ports: ["127.0.0.1:${UPTODO_PORT:-3000}:3000"]
+    environment:
+      <<: *media-env
+      DATABASE_URL: postgres://uptodo:${POSTGRES_PASSWORD}@db:5432/uptodo
+      DATABASE_DRIVER: postgres
+      HOST: 0.0.0.0
+      UPTODO_ORIGIN: ${UPTODO_ORIGIN:?Run setup first}
+      WEB_ORIGINS: ${WEB_ORIGINS:-}
+      OWNER_PASSWORD_HASH: ${OWNER_PASSWORD_HASH:?Run setup first}
+      CRON_SECRET: ${CRON_SECRET:?Run setup first}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      UPTODO_CAPTURE_V2_KEY: ${UPTODO_CAPTURE_V2_KEY:-}
+    depends_on:
+      db: { condition: service_healthy }
+  enrichment:
+    profiles: ["enrichment"]
+    mem_limit: 512m
+    build:
+      <<: *cloud-build
+      args:
+        UPTODO_INSTALL_FFMPEG: ${UPTODO_INSTALL_FFMPEG:-0}
+        UPTODO_INSTALL_DOCUMENT_TOOLS: ${UPTODO_INSTALL_DOCUMENT_TOOLS:-0}
+    restart: unless-stopped
+    environment:
+      <<: *media-env
+      DATABASE_URL: postgres://uptodo:${POSTGRES_PASSWORD}@db:5432/uptodo
+      UPTODO_EXTRACT_DOCUMENTS: ${UPTODO_EXTRACT_DOCUMENTS:-0}
+      UPTODO_TRANSCRIPTION_ENDPOINT: ${UPTODO_TRANSCRIPTION_ENDPOINT:-}
+      UPTODO_TRANSCRIPTION_KEY: ${UPTODO_TRANSCRIPTION_KEY:-}
+      UPTODO_TRANSCRIPTION_MODEL: ${UPTODO_TRANSCRIPTION_MODEL:-}
+      UPTODO_TRANSCRIPTION_PRICE_VERSION: ${UPTODO_TRANSCRIPTION_PRICE_VERSION:-}
+      UPTODO_TRANSCRIPTION_PRICE_VALID_UNTIL: ${UPTODO_TRANSCRIPTION_PRICE_VALID_UNTIL:-}
+      UPTODO_TRANSCRIPTION_MAX_MICROS_PER_SEGMENT: ${UPTODO_TRANSCRIPTION_MAX_MICROS_PER_SEGMENT:-}
+    command: ["pnpm", "--filter", "@uptodo/cloud", "enrich"]
+    depends_on:
+      db: { condition: service_healthy }
+volumes:
+  data:

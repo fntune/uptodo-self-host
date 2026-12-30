@@ -1,0 +1,15 @@
+.git
+**/node_modules
+**/.env*
+**/access.local.txt
+build
+target
+apple/Resources
+apple/UpTodo.xcodeproj
+apple/Packages/UpTodoKit/Artifacts
+apple/Packages/UpTodoKit/Sources/UpTodoKit/Generated
+**/.build
+docs/screenshots
+
+.wrangler
+**/.dev.vars*

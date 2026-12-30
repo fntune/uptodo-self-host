@@ -1,0 +1,9 @@
+{
+  "name": "@uptodo/icons",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./paths.ts",
+    "./dom": "./dom.ts"
+  }
+}

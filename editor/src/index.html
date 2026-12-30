@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Capture content</title>
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <nav aria-label="Text formatting">
+    <button data-action="paragraph" aria-label="Paragraph" title="Paragraph">Aa</button>
+    <button data-action="heading" aria-label="Heading" title="Heading">H</button>
+    <span class="separator"></span>
+    <button data-action="bold" aria-label="Bold" title="Bold (⌘B)"><b>B</b></button>
+    <button data-action="italic" aria-label="Italic" title="Italic (⌘I)"><i>I</i></button>
+    <button data-action="bullet" aria-label="Bullet list" title="Bullet list">≡</button>
+    <button data-action="task" aria-label="Checklist" title="Checklist">☑</button>
+    <button data-action="quote" aria-label="Quote" title="Quote">❝</button>
+    <button data-action="code" aria-label="Code block" title="Code block">〈〉</button>
+    <span class="separator"></span>
+    <button data-action="link" aria-label="Add link" title="Add link">↗</button>
+    <button data-action="open" aria-label="Open selected link" title="Open selected link">Open link</button>
+  </nav>
+  <form id="link-form" hidden>
+    <input id="link-url" type="url" placeholder="https://…" aria-label="Link address" required>
+    <button type="submit">Apply</button>
+    <button type="button" id="remove-link">Remove</button>
+    <button type="button" id="cancel-link">Cancel</button>
+  </form>
+  <main id="editor"></main>
+  <script src="editor.js"></script>
+</body>
+</html>

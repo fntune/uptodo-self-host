@@ -1,0 +1,28 @@
+{
+  "name": "@uptodo/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "dev": "node dev.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@uptodo/protocol": "workspace:*",
+    "@uptodo/editor": "workspace:*",
+    "zod": "^4.3.6",
+    "idb": "8.0.3",
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "@uptodo/icons": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "~5.9.3",
+    "esbuild": "~0.25.12",
+    "vitest": "~3.2.7",
+    "fake-indexeddb": "^6.2.4",
+    "jsdom": "26.1.0"
+  }
+}

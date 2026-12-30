@@ -1,0 +1,14 @@
+[
+  ["https://youtu.be/AbcDef12345?t=19", "youtube:AbcDef12345"],
+  ["https://www.youtube.com/watch?v=AbcDef12345&list=PLexample", "youtube:AbcDef12345"],
+  ["https://twitter.com/person/status/123456?s=20", "x:123456"],
+  ["https://x.com/i/web/status/123456", "x:123456"],
+  ["https://www.instagram.com/reel/Abc_12/?utm_source=share", "instagram:Abc_12"],
+  ["https://instagram.com/p/Abc_12/", "instagram:Abc_12"],
+  ["https://github.com/team/repo/blob/main/readme.md?plain=1&utm_medium=share#L5-L9", "web:https://github.com/team/repo/blob/main/readme.md?plain=1#L5-L9"],
+  ["https://example.com:443/post?tag=rust&utm_source=x&tag=swift#section", "web:https://example.com/post?tag=rust&tag=swift#section"],
+  ["https://example.com/post?%75tm_source=encoded&utm_source=plain", "web:https://example.com/post?%75tm_source=encoded"],
+  ["https://www.youtube.com.evil.example/watch?v=AbcDef12345", "web:https://www.youtube.com.evil.example/watch?v=AbcDef12345"],
+  ["https://user:password@example.com", null],
+  ["javascript:alert(1)", null]
+]

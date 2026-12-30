@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Host your own server — UpTodo</title>
+  <meta name="description" content="Set up UpTodo on Cloudflare Workers or Vercel with your own PostgreSQL database and private storage.">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/landing.css">
+  <style>
+    .hero { gap: 36px; }
+    .hero h1 { max-width: 12ch; }
+    .hero-copy p { max-width: 42ch; }
+    .hosts { display: flex; flex-wrap: wrap; gap: 8px; }
+    .hosts a, .guide .button { min-height: 44px; font-size: 14px; text-decoration: none; }
+    .guide { display: grid; grid-template-columns: 1fr 2fr; gap: 48px; padding: 42px 0; border-top: 1px solid var(--line); }
+    .guide h2 { margin: 10px 0 0; font-size: 24px; letter-spacing: -.7px; }
+    .guide h3 { margin: 24px 0 10px; font-size: 17px; }
+    .guide p, .guide li { font-size: 15px; line-height: 1.65; }
+    .guide ol { margin: 0; padding-left: 20px; }
+    .guide li + li { margin-top: 10px; }
+    .guide p:last-child { margin-bottom: 0; }
+    .guide > div { min-width: 0; }
+    .guide code { overflow-wrap: anywhere; font-size: 13px; }
+    .guide pre { white-space: pre-wrap; background: var(--side); border: 1px solid var(--line); border-radius: 6px; padding: 16px; line-height: 1.85; }
+    .guide details { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .guide summary { font-weight: 500; cursor: pointer; }
+    .guide details p { margin-top: 12px; }
+    .guide a { text-decoration: underline; text-underline-offset: 3px; }
+    .guide .note { color: var(--muted); font-size: 13px; }
+    @media (max-width: 800px) {
+      .hero, .guide { grid-template-columns: 1fr; gap: 24px; }
+      .guide { padding: 32px 0; }
+      .hero h1 { font-size: clamp(40px, 10vw, 54px); }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-nav">
+    <a class="wordmark" href="/"><img src="/icon.svg" alt="" width="26" height="26">UpTodo <span>Preview</span></a>
+    <nav aria-label="Main"><a href="/privacy">Privacy</a><a href="/support">Support</a><a class="button primary" href="/app">Open app</a></nav>
+  </header>
+  <main>
+    <div class="hero">
+      <div><span class="eyebrow">SELF-HOSTING GUIDE</span><h1>Host your own UpTodo server</h1></div>
+      <div class="hero-copy">
+        <p>Use your hosting account and database. You control access, backups and costs. The server can read the items you share with it.</p>
+        <p>UpTodo charges no self-hosting fee. Your providers can charge you for hosting, storage and AI. Check <a href="https://developers.cloudflare.com/workers/platform/limits/">Cloudflare limits</a> or the <a href="https://vercel.com/legal/terms">Vercel Hobby terms</a> for personal, noncommercial use.</p>
+        <nav class="hosts" aria-label="Setup steps">
+          <a class="button primary" href="#setup">Set up Cloudflare</a>
+          <a class="button" href="#vercel">Vercel setup</a>
+        </nav>
+      </div>
+    </div>
+
+    <section class="guide" id="setup" tabindex="-1">
+      <div><span class="number">01 / BOTH HOSTS</span><h2>Prepare your server</h2></div>
+      <div>
+        <!-- Server template -->
+        <h3>Terminal setup</h3>
+        <p>Extract the UpTodo server package or use a source copy that includes <code>cloud/script/hosting.ts</code>. The package includes the Fntune job runtime. You do not need a private package token or a Fntune service account.</p>
+        <p>Choose your final HTTPS address, such as <code>https://notes.example.com</code>. Omit the trailing slash and any path. This address is the server origin.</p>
+        <p>Create a PostgreSQL database you control. Get its connection URL with a username, password, database name and <code>sslmode=require</code> or stricter. See <a href="https://neon.com/faqs/find-database-url-neon">Find your Neon connection URL</a>.</p>
+        <p>Use Node.js 22.20 or later in the 22 series and pnpm 10.17. Run these commands in the source directory.</p>
+        <pre><code>pnpm install --frozen-lockfile
+pnpm --filter @uptodo/cloud exec tsx script/hosting.ts</code></pre>
+        <p>Choose <code>cloudflare</code> or <code>vercel</code>. Enter the address and paste the database URL at the hidden prompt. The command saves a private <code>secrets.json</code> file in your home directory. It makes no changes to your server.</p>
+        <p>Back up the file securely. Keep it out of source control. Keep the same capture key when you update the server. Check the target database, back it up, then run the migration command shown in the terminal.</p>
+        <nav class="hosts" aria-label="Continue setup">
+          <a class="button primary" href="#cloudflare">Continue with Cloudflare</a>
+          <a class="button" href="#vercel">Continue with Vercel</a>
+        </nav>
+      </div>
+    </section>
+
+    <section class="guide" id="cloudflare" tabindex="-1">
+      <div><span class="number">02 / OPTION A</span><h2>Cloudflare Workers</h2></div>
+      <div>
+        <p>After you <a href="#setup">prepare your server</a>, enable R2 in your Cloudflare account. Keep the bucket private. The Worker uses the bucket directly, without separate storage keys. Cloudflare calls this connection an R2 binding.</p>
+        <!-- Cloudflare template -->
+        <ol>
+          <li>Use the printed Wrangler commands to sign in to your Cloudflare account. Check the Worker name in <code>wrangler.jsonc</code>.</li>
+          <li>Run the printed command to create the private bucket for the <code>MEDIA</code> binding once.</li>
+          <li>Enable <a href="https://developers.cloudflare.com/queues/get-started/">Cloudflare Queues</a>. Create the <code>RESEARCH</code> queue once. The configuration connects the Worker to this queue so that it can send and receive research jobs.</li>
+          <li>Run the printed build and deploy commands. Wrangler reads the private JSON file and uploads the <a href="https://developers.cloudflare.com/workers/configuration/secrets/">Worker secrets</a> with the code.</li>
+          <li>Attach the address you selected. Check the queue consumer and daily schedule. Continue to <a href="#connect">Create your account</a>.</li>
+        </ol>
+        <details>
+          <summary>Optional R2 access for a separate file processor</summary>
+          <p>If you process files outside Cloudflare, set <code>UPTODO_MEDIA_PROVIDER=r2</code> on that process. Set <code>UPTODO_MEDIA_BUCKET</code> to the same bucket name, <code>UPTODO_MEDIA_REGION=auto</code> and <code>UPTODO_MEDIA_S3_ENDPOINT</code> to its HTTPS S3 endpoint.</p>
+          <p>Use <a href="https://developers.cloudflare.com/r2/api/s3/tokens/">R2 credentials</a> with read and write access only to this bucket. Save <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code> as secrets on that process. Keep these values out of the source files.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="guide" id="vercel" tabindex="-1">
+      <div><span class="number">02 / OPTION B</span><h2>Vercel</h2></div>
+      <div>
+        <p>First <a href="#setup">prepare your server</a> and select <code>vercel</code> in the terminal.</p>
+        <ol>
+          <li>Import your copy of the project into your Vercel account. Use the repository root. Assign the production domain that matches your server origin.</li>
+          <li>In <a href="https://vercel.com/docs/environment-variables">Environment Variables</a>, add each key and value from the private JSON file to Production. Keep these values out of preview deployments.</li>
+          <li>Deploy with the included <code>vercel.json</code>. Check that <a href="https://vercel.com/docs/queues/quickstart">Vercel Queues</a> can deliver messages from <code>uptodo-research</code> to <code>/api/research</code>. Check the daily maintenance schedule.</li>
+        </ol>
+        <details>
+          <summary>Optional private media storage with Vercel Blob</summary>
+          <p>Connect a <a href="https://vercel.com/docs/vercel-blob/private-storage">private Blob store</a> to the project. Set <code>UPTODO_MEDIA_PROVIDER=vercel-blob</code> and confirm that <code>BLOB_READ_WRITE_TOKEN</code> is available in Production. Redeploy after changing the settings.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="guide" id="connect">
+      <div><span class="number">03 / BOTH HOSTS</span><h2>Create your account</h2></div>
+      <div>
+        <p>Open <code>/health</code> on your server. Check that the status is <code>ok</code>. Use <code>UPTODO_REGISTRATION_KEY</code> from the private file as your registration key.</p>
+        <h3>Mac, iPhone or iPad</h3>
+        <p>Create the account on your first Apple device. UpTodo uses your recovery code to identify the workspace. The app cannot use a random ID from the browser.</p>
+        <ol>
+          <li>Open <strong>Settings → Web &amp; MCP access → Your own server</strong>. Enter the HTTPS server address. Choose <strong>Create account</strong>. Enter your username, password and private registration key.</li>
+          <li>Copy the <strong>Workspace ID</strong> from the connected app. Open <code>/app</code> on your server. Choose <strong>Data &amp; connections → Your own server → Sign in</strong>. Enter the same address and account details. Paste the copied ID.</li>
+          <li>On a second Apple device, enter the original recovery code under <strong>Settings → Recovery &amp; another device</strong> before you sign in. Keep the recovery code out of the browser.</li>
+        </ol>
+        <h3>Web only</h3>
+        <p>Open <code>/app</code> on your server. Choose <strong>Data &amp; connections → Your own server → Create account</strong>. Enter the server address and registration key. Choose <strong>Generate a new workspace ID</strong> to start with an empty workspace. Save your username, password and workspace ID.</p>
+        <p class="note">Anyone with the registration key can create an account. Give invited users only this key. Keep the database URL, capture key and maintenance secret private.</p>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer"><a class="wordmark" href="/"><img src="/icon.svg" alt="" width="22" height="22">UpTodo</a><p>Self-hosting guide</p><a href="/privacy">Privacy</a><a href="/support">Support</a></footer>
+</body>
+</html>
