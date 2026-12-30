@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Connection, Database } from "./db.js";
 import * as d1 from "./d1/accounts.js";
 import { checkSetup, claimSetup } from "./d1/setup.js";
+import { checkVercelSetup, claimVercelSetup, type SetupStore } from "./hosting/vercel-setup.js";
 import { ID } from "./items.js";
 
 export const Credentials = z.object({
@@ -50,8 +51,11 @@ async function enroll(tx: Connection, accountId: string, workspace: string): Pro
 
 export class Accounts {
   constructor(private readonly db: Database, private readonly ownerHash: string | undefined,
-    private readonly registrationKey?: string) {
+    private readonly registrationKey?: string, private readonly setupStore?: SetupStore) {
     if (db.d1 && ownerHash !== undefined) throw new Error("D1 requires account authentication.");
+    if (setupStore && (db.d1 || ownerHash !== undefined || registrationKey !== undefined)) {
+      throw new Error("Vercel setup requires PostgreSQL account authentication with a one-time invitation.");
+    }
   }
 
   async signIn({ username, workspace, password, action, registrationKey }: z.infer<typeof SignIn>, purpose: "session" | "consent" = "session"): Promise<Membership | undefined> {
@@ -64,6 +68,8 @@ export class Accounts {
     if (action === "signup") {
       if (this.db.d1) {
         if (!registrationKey || !await checkSetup(this.db, registrationKey)) return;
+      } else if (this.setupStore) {
+        if (!registrationKey || !await checkVercelSetup(this.db, registrationKey, this.setupStore)) return;
       } else if (this.registrationKey !== undefined && (!registrationKey || !matchesKey(registrationKey, this.registrationKey))) return;
       const id = randomUUID(), salt = randomBytes(16).toString("hex");
       const digest = await derive(password, salt);
@@ -75,14 +81,16 @@ export class Accounts {
         });
         return created ? { workspace, membershipId } : undefined;
       }
-      return this.db.transaction(async tx => {
+      const register = async (tx: Connection) => {
         const [created] = await tx.query(`
           INSERT INTO cloud_accounts(id,username,password_hash) VALUES($1,$2,$3)
           ON CONFLICT(username) DO NOTHING RETURNING id
         `, [id, username, passwordHash]);
         if (!created) throw new EnrollmentConflict("Username unavailable");
         return enroll(tx, id, workspace);
-      });
+      };
+      if (this.setupStore && registrationKey) return claimVercelSetup(this.db, registrationKey, this.setupStore, register);
+      return this.db.transaction(register);
     }
     const [row] = await this.db.query(`SELECT id,password_hash FROM cloud_accounts WHERE username=${this.db.d1 ? "?1" : "$1"}`, [username]);
     const account = row ? Account.parse(row) : undefined;

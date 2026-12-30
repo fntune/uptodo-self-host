@@ -2,15 +2,30 @@
 
 Mac, iPhone and iPad users can capture, search and plan before they sign in. When they connect, the app selects UpTodo Cloud by default. A user can choose **Your own server** on the same screen. Each server can read the items shared with it. The client keeps encrypted backup separate.
 
-Self-hosting has no UpTodo license fee. Your hosting, database, storage and AI providers may charge you. Use [Vercel Hobby](https://vercel.com/legal/terms) only for personal, noncommercial use. Check [Vercel Queues usage](https://vercel.com/docs/queues/pricing) and [Cloudflare CPU limits](https://developers.cloudflare.com/workers/platform/limits/) before launch. Sign-in uses a memory-intensive password check. The local emulator cannot establish whether it fits your Cloudflare plan.
+Self-hosting has no UpTodo license fee. Your hosting, database, storage and AI providers may charge you. Use [Vercel Hobby](https://vercel.com/docs/plans/hobby) only for personal, noncommercial use. Check [Vercel Queues usage](https://vercel.com/docs/queues/pricing) and [Cloudflare CPU limits](https://developers.cloudflare.com/workers/platform/limits/) before launch. Sign-in uses a memory-intensive password check. The local emulator cannot establish whether it fits your Cloudflare plan.
 
 ## Install from the Cloudflare dashboard
 
 Select **Deploy to Cloudflare** in the [hosting guide](https://uptodo.ai/hosting) or the [public server template](https://github.com/fntune/uptodo-self-host). Enable R2 and Queues in your account. Choose a new repository, Worker, D1 database, queue and two private buckets. Keep both buckets private. Use the suggested commands. The deployment applies D1 migrations, sets the public Worker address and generates a capture key. Upgrades preserve that key. Only Cloudflare's schedule can run maintenance.
 
-Open the private R2 bucket bound to `SETUP`. Download `UPTODO-SETUP.txt`. For web use, open its link and create your account. For an Apple workspace, create the account on your first device with the registration key from the file. Both options use the same invitation. It expires in 24 hours. Before initial registration, open `/health` to create a missing file or replace an expired one. If an upload stopped, wait one minute and open that path again. After registration, the server rejects reuse and removes the file.
+Open the private R2 bucket bound to `SETUP`. Download `UPTODO-SETUP.txt` to [create your account](#use-the-setup-file).
 
 Keep the Worker name, account subdomain, D1 database, private media bucket and capture key together. Deploy the same repository again to apply later migrations. The D1 template supports one account and does not import existing PostgreSQL servers. It supports keyword and phrase search. Optional vector search, external import and spending jobs still require the PostgreSQL deployment. Check [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) before moving large notes. D1 limits a row to 2,000,000 bytes. Store files in R2.
+
+## Install from the Vercel dashboard
+
+1. Select **Deploy to Vercel** in the [hosting guide](https://uptodo.ai/hosting#vercel) or the [public server template](https://github.com/fntune/uptodo-self-host). Choose your personal Git account and a new repository.
+2. Select a new Neon Free database and a new **private** Vercel Blob store. Review the resources and confirm in Vercel.
+3. Wait for the production deployment. It creates the PostgreSQL tables and generates the keys. You do not need to enter keys or run terminal commands.
+4. Open the private Blob store in your Vercel project. Download `UPTODO-SETUP.txt` to create your account.
+
+Only the production deployment initializes the server. The installer checks that the database is empty on first use and records the Vercel project ID. For updates, deploy the same project with the original database and store. The installer keeps the capture key in the database. If you already configured PostgreSQL manually, keep your settings and use the [terminal instructions](#install-the-postgresql-server-from-a-terminal).
+
+Once a day, [Vercel Schedules](https://vercel.com/docs/schedules/handle-runs) sends a message to the private maintenance queue. The automatic installation needs no public maintenance endpoint or cron secret.
+
+## Use the setup file
+
+Keep the file private. For web use, open its link and create your account. For an Apple workspace, create the account on your first device with the registration key from the file. Both options use the same invitation. It works once and expires after 24 hours. Before registration, open `/health` on your server to replace a missing or expired file. If an upload stopped, wait one minute and open that path again. After registration, the server rejects reuse and removes the file. Delete your downloaded copy.
 
 ## Install the PostgreSQL server from a terminal
 
@@ -58,9 +73,9 @@ The test creates a temporary account. It checks that registration needs an invit
 
 The second command tests attachments through the deployed API. It creates two sources and compares the uploaded and downloaded bytes. The Worker rejects each upload token after one use. The test deletes one source, waits for its upload permission to expire and runs maintenance. It verifies that the other source is intact, then removes the test data. Use an isolated database because maintenance applies to the whole server.
 
-## Customize the Cloudflare button
+## Customize the deployment buttons
 
-The hosting page links to the public server template by default. To use your own compatible template, set `UPTODO_CLOUDFLARE_TEMPLATE_URL` to the public GitHub or GitLab repository URL before building the site. An empty value hides the button. The [Cloudflare installer](https://developers.cloudflare.com/workers/platform/deploy-buttons/) uses the D1 bindings and the commands in the public repository. Do not add local environment examples to the root of that template. They add manual fields to the installer.
+Both buttons use the public server template. To change the source for both, set `UPTODO_CLOUDFLARE_TEMPLATE_URL` to the public GitHub or GitLab repository URL before building the site. An empty value hides both buttons. The [Vercel button](https://vercel.com/docs/deploy-button/source) requests a new Neon database and a private Blob store. The [Cloudflare installer](https://developers.cloudflare.com/workers/platform/deploy-buttons/) uses the D1 bindings and the commands in the public repository. Do not add local environment examples to the root of that template. They add manual fields to the installer.
 
 The server stores request counts in PostgreSQL so that all instances apply the same limits. This is distributed rate limiting. Each sign-in and authorization route permits 20 requests per minute per client address. Registration also permits 20 per hour. Authorization permits 100 per 15 minutes. Token exchange and revocation each permit 50 per 15 minutes. Only the Worker uses the client address that Cloudflare provides.
 

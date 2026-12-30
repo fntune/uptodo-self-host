@@ -10,6 +10,7 @@ import { CloudLinkCapture, SharedCommand, maximumRequestBytes } from "@uptodo/pr
 import type { EmbeddingProfile } from "./semantic/provider.js";
 import type { Database } from "./db.js";
 import { ensureSetup } from "./d1/setup.js";
+import { ensureVercelSetup, type SetupStore } from "./hosting/vercel-setup.js";
 import { upgradeD1Workspace } from "./d1/workspace.js";
 import { enrichmentRouter } from "./enrichment/routes.js";
 import { automationRouter } from "./automation/routes.js";
@@ -28,6 +29,7 @@ export interface Config {
   origin: string;
   passwordHash?: string;
   registrationKey?: string;
+  setupStore?: SetupStore;
   research?: Research;
   transcription?: string;
   cronSecret?: string;
@@ -58,10 +60,14 @@ export function createApp(db: Database, config: Config, app = express()) {
     next();
   });
   app.use(express.json({ limit: maximumRequestBytes }), express.urlencoded({ extended: false, limit: "8kb" }));
-  const auth = new Auth(db, config.origin, config.passwordHash, config.registrationKey);
+  const auth = new Auth(db, config.origin, config.passwordHash, config.registrationKey, config.setupStore);
+  async function prepareRegistration() {
+    if (db.d1) await ensureSetup(db, config.origin);
+    else if (config.setupStore) await ensureVercelSetup(db, config.origin, config.setupStore);
+  }
   app.get("/connect", (_req, res) => res.send(page("UpTodo Cloud", `<p>Your selected knowledge, available wherever you work.</p><p>Connect your native app in <strong>Settings → Web &amp; MCP access</strong>, then use this address in an MCP client:</p><p><code>${config.origin}/mcp</code></p><p>OAuth permissions cover reading selected items and, when approved, capturing and editing. Screen history stays private. Search, fetch, capture, task triage, relationships, resources and planning prompts are available.</p>`)));
   app.get("/health", async (_req, res) => {
-    if (db.d1) await ensureSetup(db, config.origin);
+    if (db.d1 || config.setupStore) await prepareRegistration();
     else await db.query("SELECT 1");
     res.json({ status: "ok", service: "uptodo-cloud", protocol: 1 });
   });
@@ -100,9 +106,9 @@ export function createApp(db: Database, config: Config, app = express()) {
   app.get("/mcp", (_req, res) => res.status(405).set("Allow", "POST").json({ error: "Use Streamable HTTP POST. This server does not need a persistent session." }));
   app.delete("/mcp", (_req, res) => res.sendStatus(204));
   app.get("/api/capabilities", async (_req, res) => {
-    if (db.d1) await ensureSetup(db, config.origin);
+    await prepareRegistration();
     const semanticSearch = await semantic?.available().catch(() => false) ?? false;
-    res.json({ authMode: config.passwordHash ? "owner" : "accounts", registrationKeyRequired: !!db.d1 || !!config.registrationKey, research: !!config.research, attachments: !!media, protocol: captureV2Key ? 2 : 1, sharedCommands: !!captureV2Key, workspaceProtocol: !!captureV2Key, captureReplay: !!captureV2Key, semanticSearch });
+    res.json({ authMode: config.passwordHash ? "owner" : "accounts", registrationKeyRequired: !!db.d1 || !!config.setupStore || !!config.registrationKey, research: !!config.research, attachments: !!media, protocol: captureV2Key ? 2 : 1, sharedCommands: !!captureV2Key, workspaceProtocol: !!captureV2Key, captureReplay: !!captureV2Key, semanticSearch });
   });
   app.post("/api/sharing-state", auth.device, async (req, res) => {
     const { itemIds } = z.object({ itemIds: z.array(ID).min(1).max(100) }).strict().parse(req.body);

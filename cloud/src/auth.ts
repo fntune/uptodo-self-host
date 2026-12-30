@@ -12,6 +12,7 @@ import { State, type Database } from "./db.js";
 import { Accounts, approveConnection, Credentials, EnrollmentConflict, grantActive, SignIn } from "./accounts.js";
 import { ID } from "./items.js";
 import { hash, secret } from "./credentials.js";
+import type { SetupStore } from "./hosting/vercel-setup.js";
 import * as d1 from "./d1/auth.js";
 
 export const scopes = ["uptodo:read", "uptodo:write"];
@@ -31,8 +32,8 @@ export class Auth implements OAuthServerProvider {
   readonly accounts: Accounts;
   readonly resource: string;
   readonly clientsStore: OAuthRegisteredClientsStore;
-  constructor(readonly db: Database, readonly origin: string, readonly ownerHash: string | undefined, registrationKey?: string) {
-    this.accounts = new Accounts(db, ownerHash, registrationKey);
+  constructor(readonly db: Database, readonly origin: string, readonly ownerHash: string | undefined, registrationKey?: string, setupStore?: SetupStore) {
+    this.accounts = new Accounts(db, ownerHash, registrationKey, setupStore);
     this.state = new State(db); this.resource = `${origin}/mcp`;
     this.clientsStore = {
       getClient: id => this.state.get(`client:${id}`, OAuthClientInformationFullSchema),

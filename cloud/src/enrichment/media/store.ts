@@ -20,7 +20,7 @@ export interface MediaStore {
   remove(storageKey: string): Promise<void>;
 }
 
-function blobStore(): MediaStore {
+export function blobStore(): MediaStore {
   return {
     async authorizeUpload(object, expiresAt) {
       const bounds = { allowedContentTypes: [object.mediaType], maximumSizeInBytes: object.byteLength };

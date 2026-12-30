@@ -1,8 +1,8 @@
 # Run your own UpTodo server
 
-For a new Cloudflare installation, follow the [hosting guide](HOSTING.md). The template creates a D1 database and generates the keys. Download `UPTODO-SETUP.txt` from the private R2 bucket connected to `SETUP`. Use the link or registration key to create the first account. Never make the bucket public.
+For a new installation, choose [Cloudflare with D1](HOSTING.md#install-from-the-cloudflare-dashboard) or [Vercel with Neon](HOSTING.md#install-from-the-vercel-dashboard). Both installers create the tables and generate the keys. On Cloudflare, download `UPTODO-SETUP.txt` from the private R2 bucket connected to `SETUP`. On Vercel, download it from the private Blob store. Keep the file private and [use it to create the first account](HOSTING.md#use-the-setup-file).
 
-The instructions below apply to PostgreSQL. Keep existing servers on PostgreSQL. The D1 installer does not transfer existing data. Vercel and Docker also use PostgreSQL. The Node server requires Node.js 22.20 or later in the 22 series and PostgreSQL 17 or later. The Docker setup keeps the older single-owner mode.
+The instructions below apply to manual PostgreSQL deployments. Keep your existing database and settings when you update a server. Neither button transfers existing data. The Node server requires Node.js 22.20 or later in the 22 series and PostgreSQL 17 or later. The Docker setup keeps the older single-owner mode.
 
 ## Docker Compose
 

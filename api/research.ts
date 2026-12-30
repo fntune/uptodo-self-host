@@ -1,5 +1,3 @@
-import { configured } from "../cloud/src/config.js";
-import { vercelResearch } from "../cloud/src/hosting/vercel.js";
+import { vercelRuntime } from "../cloud/src/hosting/vercel.js";
 
-const { db } = configured();
-export default vercelResearch(db).callback;
+export default (await vercelRuntime()).consume;

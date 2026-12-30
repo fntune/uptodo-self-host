@@ -4,8 +4,11 @@ import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 
 function hostingGuide(source, template = "https://github.com/fntune/uptodo-self-host") {
-  if (!template) return source.replace("<!-- Cloudflare template -->",
-    "<p>Use a copy of the Cloudflare D1 template or follow the <a href=\"#setup\">PostgreSQL instructions</a>.</p>");
+  if (!template) return source
+    .replace("<!-- Cloudflare template -->",
+      "<p>Use a copy of the Cloudflare D1 template or follow the <a href=\"#setup\">PostgreSQL instructions</a>.</p>")
+    .replace("<!-- Vercel template -->",
+      "<p>Use a copy of the Vercel template or follow the <a href=\"#setup\">PostgreSQL instructions</a>.</p>");
   // The publisher must verify public access. Never link the private application repository.
   const repo = template.replace(/(?:\.git)?\/?$/i, "");
   const github = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/i;
@@ -14,14 +17,25 @@ function hostingGuide(source, template = "https://github.com/fntune/uptodo-self-
       repo.toLowerCase() === "https://github.com/fntune/uptodo") {
     throw new Error("UPTODO_CLOUDFLARE_TEMPLATE_URL must point to a public HTTPS GitHub or GitLab repository.");
   }
-  const deploy = new URL("https://deploy.workers.cloudflare.com/");
-  deploy.searchParams.set("url", repo);
-  const button = `<a class="button primary" href="${deploy.href}" rel="noreferrer">Deploy to Cloudflare</a>`;
+  const cloudflare = new URL("https://deploy.workers.cloudflare.com/");
+  cloudflare.searchParams.set("url", repo);
+  const vercel = new URL("https://vercel.com/new/clone");
+  vercel.searchParams.set("repository-url", repo);
+  vercel.searchParams.set("stores", JSON.stringify([
+    { type: "integration", integrationSlug: "neon", productSlug: "neon", protocol: "storage", allowConnectExistingProduct: false },
+    { type: "blob", access: "private" },
+  ]));
+  const button = (url, host) => `<a class="button primary" href="${url.href.replaceAll("&", "&amp;")}" rel="noreferrer">Deploy to ${host}</a>`;
+  const cloudflareButton = button(cloudflare, "Cloudflare");
+  const vercelButton = button(vercel, "Vercel");
   return source
     .replace('<a class="button primary" href="#setup">Set up Cloudflare</a>',
-      `${button}<a class="button" href="#cloudflare">Setup steps</a>`)
+      `${cloudflareButton}<a href="#cloudflare">Cloudflare steps</a>`)
+    .replace('<a class="button" href="#vercel">Vercel setup</a>',
+      `${vercelButton}<a href="#vercel">Vercel steps</a>`)
     .replace("<!-- Cloudflare template -->",
-      `${button}<p>Use the <a href="${repo}" rel="noreferrer">public server template</a> for a new installation.</p>`);
+      `${cloudflareButton}<p>Use the <a href="${repo}" rel="noreferrer">public server template</a> for a new installation.</p>`)
+    .replace("<!-- Vercel template -->", vercelButton);
 }
 
 const { values: { output } } = parseArgs({ options: { output: { type: "string", default: "../public" } } });

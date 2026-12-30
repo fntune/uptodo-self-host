@@ -1,9 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "express",
-  "functions": { "api/research.ts": { "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "uptodo-research" }] } },
+  "functions": {
+    "api/research.ts": { "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "uptodo-research" }] },
+    "api/housekeeping.ts": { "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "uptodo-maintenance" }] }
+  },
   "regions": ["sin1"],
-  "buildCommand": "pnpm build",
+  "buildCommand": "pnpm build && pnpm --filter @uptodo/cloud exec tsx script/vercel-build.ts",
   "rewrites": [
     { "source": "/", "has": [{ "type": "host", "value": "app.uptodo.ai" }], "destination": "/app.html" },
     { "source": "/app", "destination": "/app.html" },
@@ -14,5 +17,5 @@
   "headers": [
     { "source": "/(.*)", "headers": [ { "key": "X-Content-Type-Options", "value": "nosniff" }, { "key": "Referrer-Policy", "value": "no-referrer" } ] }
   ],
-  "crons": [{ "path": "/api/maintenance", "schedule": "0 2 * * *" }]
+  "schedules": { "uptodo-daily": { "schedule": "0 2 * * *", "topic": "uptodo-maintenance" } }
 }

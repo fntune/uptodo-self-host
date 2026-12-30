@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Host your own server — UpTodo</title>
-  <meta name="description" content="Install UpTodo on Cloudflare Workers with D1 and private storage, or use PostgreSQL on Cloudflare or Vercel.">
+  <meta name="description" content="Deploy UpTodo to Cloudflare with D1 or to Vercel with Neon and private Blob storage. You can also use your own PostgreSQL database.">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -15,7 +15,10 @@
     .hero h1 { max-width: 12ch; }
     .hero-copy p { max-width: 42ch; }
     .hosts { display: flex; flex-wrap: wrap; gap: 8px; }
-    .hosts a, .guide .button { min-height: 44px; font-size: 14px; text-decoration: none; }
+    .hosts > div { display: grid; flex: 1 1 max-content; }
+    .hosts a, .guide .button { min-height: 44px; font-size: 14px; text-decoration: none; margin-top: 0; }
+    .hosts a:not(.button) { display: grid; place-items: center; text-decoration: underline; text-underline-offset: 3px; }
+    .guide .button { margin-bottom: 16px; }
     .guide { display: grid; grid-template-columns: 1fr 2fr; gap: 48px; padding: 42px 0; border-top: 1px solid var(--line); }
     .guide h2 { margin: 10px 0 0; font-size: 24px; letter-spacing: -.7px; }
     .guide h3 { margin: 24px 0 10px; font-size: 17px; }
@@ -48,10 +51,10 @@
       <div><span class="eyebrow">SELF-HOSTING GUIDE</span><h1>Host your own UpTodo server</h1></div>
       <div class="hero-copy">
         <p>Use your hosting account and database. You control access, backups and costs. The server can read the items you share with it.</p>
-        <p>UpTodo charges no self-hosting fee. Your providers can charge you for hosting, storage and AI. Check <a href="https://developers.cloudflare.com/workers/platform/limits/">Cloudflare limits</a> or the <a href="https://vercel.com/legal/terms">Vercel Hobby terms</a> for personal, noncommercial use.</p>
+        <p>UpTodo charges no self-hosting fee. Your providers can charge for hosting, storage and AI. Check <a href="https://developers.cloudflare.com/workers/platform/limits/">Cloudflare limits</a>. Use <a href="https://vercel.com/docs/plans/hobby">Vercel Hobby</a> only for personal, noncommercial projects.</p>
         <nav class="hosts" aria-label="Setup steps">
-          <a class="button primary" href="#setup">Set up Cloudflare</a>
-          <a class="button" href="#vercel">Vercel setup</a>
+          <div><a class="button primary" href="#setup">Set up Cloudflare</a></div>
+          <div><a class="button" href="#vercel">Vercel setup</a></div>
         </nav>
       </div>
     </div>
@@ -70,10 +73,33 @@
       </div>
     </section>
 
-    <section class="guide" id="setup" tabindex="-1">
-      <div><span class="number">02 / POSTGRESQL</span><h2>Terminal setup</h2></div>
+    <section class="guide" id="vercel" tabindex="-1">
+      <div><span class="number">02 / NEW SERVER</span><h2>Vercel with Neon</h2></div>
       <div>
-        <p>Use this option for Vercel or for Cloudflare with PostgreSQL. For a new Cloudflare server, you can use <a href="#cloudflare">D1</a> instead.</p>
+        <!-- Vercel template -->
+        <ol>
+          <li>Choose your personal Git account and a new repository. Select a new Neon Free database and a new <strong>private</strong> Vercel Blob store. Review the resources and confirm in Vercel.</li>
+          <li>Wait for the production deployment. It creates the tables and generates the keys. You do not need to enter any keys.</li>
+          <li>Open the private Blob store in your Vercel project. Download <code>UPTODO-SETUP.txt</code>. Use its link or key to <a href="#connect">create your account</a>.</li>
+        </ol>
+        <p class="note">The button starts with an empty database. To keep your existing PostgreSQL database and keys, use the <a href="#setup">terminal instructions</a>.</p>
+        <details>
+          <summary>Deploy with your own PostgreSQL settings</summary>
+          <p>First <a href="#setup">prepare your server</a> and select <code>vercel</code> in the terminal.</p>
+          <ol>
+            <li>Import your copy of the project into your Vercel account. Use the repository root. Assign the production domain that matches your server origin.</li>
+            <li>In <a href="https://vercel.com/docs/environment-variables">Environment Variables</a>, add each key and value from the private JSON file to Production. Keep these values out of preview deployments.</li>
+            <li>Deploy with the included <code>vercel.json</code>. Check that <a href="https://vercel.com/docs/queues/quickstart">Vercel Queues</a> can deliver messages from <code>uptodo-research</code> to <code>/api/research</code>. Check the daily maintenance schedule.</li>
+          </ol>
+          <p>For attachments, connect a <a href="https://vercel.com/docs/vercel-blob/private-storage">private Blob store</a> to the project. Set <code>UPTODO_MEDIA_PROVIDER=vercel-blob</code> to use that store. Confirm that <code>BLOB_READ_WRITE_TOKEN</code>, the storage access token, is available in Production. Redeploy after changing the settings.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="guide" id="setup" tabindex="-1">
+      <div><span class="number">03 / POSTGRESQL</span><h2>Terminal setup</h2></div>
+      <div>
+        <p>Use this option for your own PostgreSQL database. For a new server, you can use <a href="#cloudflare">Cloudflare with D1</a> or <a href="#vercel">Vercel with Neon</a>.</p>
         <p>Extract the server package. Choose the final HTTPS address, such as <code>https://notes.example.com</code>. Omit the trailing slash and any path. This address is the server origin.</p>
         <p>Use a PostgreSQL 17 or 18 database you control. Get its connection URL with a username, password, database name and <code>sslmode=require</code> or stricter. See <a href="https://neon.com/faqs/find-database-url-neon">Find your Neon connection URL</a>.</p>
         <p>For a new installation, use Node.js 22.20 or later in the 22 series and pnpm 10.17. Run these commands from the repository root.</p>
@@ -81,7 +107,7 @@
 pnpm --filter @uptodo/cloud exec tsx script/hosting.ts</code></pre>
         <p>Choose <code>cloudflare</code> or <code>vercel</code>. Enter the address and paste the database URL at the hidden prompt. The command saves a private <code>secrets.json</code> file in your home directory.</p>
         <p>Back up the file securely. For updates, use your original settings and capture key. Back up the database and run the migration command from the terminal.</p>
-        <p>For <a href="#vercel">Vercel</a>, continue below. For Cloudflare, follow the printed Wrangler commands to sign in, create the private media bucket and queue, build and deploy. In the public server package, use <code>--config ../wrangler.postgres.jsonc</code> from the cloud directory. Attach your domain and check the queue and daily schedule. Then <a href="#connect">create your account</a>.</p>
+        <p>For <a href="#vercel">Vercel</a>, open <strong>Deploy with your own PostgreSQL settings</strong>. For Cloudflare, follow the printed Wrangler commands to sign in, create the private media bucket and queue, build and deploy. In the public server package, use <code>--config ../wrangler.postgres.jsonc</code> from the cloud directory. Attach your domain and check the queue and daily schedule. Then <a href="#connect">create your account</a>.</p>
         <details>
           <summary>Optional R2 access for a separate file processor</summary>
           <p>If you process files outside Cloudflare, set <code>UPTODO_MEDIA_PROVIDER=r2</code> on that process. Set <code>UPTODO_MEDIA_BUCKET</code> to the media bucket name, <code>UPTODO_MEDIA_REGION=auto</code> and <code>UPTODO_MEDIA_S3_ENDPOINT</code> to its HTTPS S3 endpoint.</p>
@@ -90,27 +116,11 @@ pnpm --filter @uptodo/cloud exec tsx script/hosting.ts</code></pre>
       </div>
     </section>
 
-    <section class="guide" id="vercel" tabindex="-1">
-      <div><span class="number">03 / POSTGRESQL</span><h2>Vercel</h2></div>
-      <div>
-        <p>First <a href="#setup">prepare your server</a> and select <code>vercel</code> in the terminal.</p>
-        <ol>
-          <li>Import your copy of the project into your Vercel account. Use the repository root. Assign the production domain that matches your server origin.</li>
-          <li>In <a href="https://vercel.com/docs/environment-variables">Environment Variables</a>, add each key and value from the private JSON file to Production. Keep these values out of preview deployments.</li>
-          <li>Deploy with the included <code>vercel.json</code>. Check that <a href="https://vercel.com/docs/queues/quickstart">Vercel Queues</a> can deliver messages from <code>uptodo-research</code> to <code>/api/research</code>. Check the daily maintenance schedule.</li>
-        </ol>
-        <details>
-          <summary>Optional private media storage with Vercel Blob</summary>
-          <p>Connect a <a href="https://vercel.com/docs/vercel-blob/private-storage">private Blob store</a> to the project. Set <code>UPTODO_MEDIA_PROVIDER=vercel-blob</code> and confirm that <code>BLOB_READ_WRITE_TOKEN</code> is available in Production. Redeploy after changing the settings.</p>
-        </details>
-      </div>
-    </section>
-
     <section class="guide" id="connect">
       <div><span class="number">04 / BOTH HOSTS</span><h2>Create your account</h2></div>
       <div>
-        <p>Open <code>/health</code> on your server. Check that the status is <code>ok</code>. For PostgreSQL, use <code>UPTODO_REGISTRATION_KEY</code> from your private settings file.</p>
-        <p>For D1, the link and key in <code>UPTODO-SETUP.txt</code> work once and expire after 24 hours. Open <code>/health</code> to replace an expired or missing file before signup. If setup stopped during file creation, try again after one minute. After signup, the Worker closes registration and deletes the file. Delete your copy.</p>
+        <p>Open <code>/health</code> on your server. Check that the status is <code>ok</code>. For terminal setup, use <code>UPTODO_REGISTRATION_KEY</code>, the registration key in your private settings file.</p>
+        <p>For both deployment buttons, the link and key in <code>UPTODO-SETUP.txt</code> work once and expire after 24 hours. Open <code>/health</code> to replace an expired or missing file before signup. If setup stopped during file creation, try again after one minute. After signup, the server closes registration and deletes the file. Delete your copy.</p>
         <h3>Mac, iPhone or iPad</h3>
         <p>Create the account on your first Apple device. UpTodo uses your recovery code to identify the workspace. The app cannot use a random ID from the browser.</p>
         <ol>
@@ -119,8 +129,9 @@ pnpm --filter @uptodo/cloud exec tsx script/hosting.ts</code></pre>
           <li>On a second Apple device, enter the original recovery code under <strong>Settings → Recovery &amp; another device</strong> before you sign in. Keep the recovery code out of the browser.</li>
         </ol>
         <h3>Web only</h3>
-        <p>For D1, open the link in the private setup file. Check the server address. For PostgreSQL, open <code>/app</code> and choose <strong>Data &amp; connections → Your own server → Create account</strong>. Enter the address and registration key. Choose <strong>Generate a new workspace ID</strong> to start with an empty workspace. Enter your username and password. Select <strong>Connect workspace</strong>. Save your username, password and workspace ID.</p>
-        <p class="note">Keep the D1 setup link and key private. Anyone with either one can create the first account.</p>
+        <p>Open the link in the private setup file. Check the server address. For terminal setup, open <code>/app</code> and choose <strong>Data &amp; connections → Your own server → Create account</strong>. Enter the address and registration key.</p>
+        <p>Choose <strong>Generate a new workspace ID</strong> to start with an empty workspace. Enter your username and password. Select <strong>Connect workspace</strong>. Save your username, password and workspace ID.</p>
+        <p class="note">Keep the setup link and key private. Anyone with either one can create the first account.</p>
       </div>
     </section>
   </main>

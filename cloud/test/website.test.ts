@@ -79,10 +79,25 @@ async function buildGuide(template?: string) {
   }
 }
 
-describe("Cloudflare self-hosting guide", () => {
-  it("links both installation buttons to the public server template by default", async () => {
+function expectVercelButtons(document: Document, repo: string) {
+  for (const section of [".hero", "#vercel"]) {
+    const button = document.querySelector(`${section} a[href^="https://vercel.com/new/clone?"]`);
+    expect(button?.textContent).toBe("Deploy to Vercel");
+    const { searchParams } = new URL(button?.getAttribute("href") ?? "");
+    expect([...searchParams.keys()]).toEqual(["repository-url", "stores"]);
+    expect(searchParams.get("repository-url")).toBe(repo);
+    expect(JSON.parse(searchParams.get("stores") ?? "null")).toEqual([
+      { type: "integration", integrationSlug: "neon", productSlug: "neon", protocol: "storage", allowConnectExistingProduct: false },
+      { type: "blob", access: "private" },
+    ]);
+  }
+}
+
+describe("self-hosting guide", () => {
+  it("links both providers to the public server template with new private storage", async () => {
     const document = await buildGuide();
     const repo = "https://github.com/fntune/uptodo-self-host";
+    expectVercelButtons(document, repo);
     for (const section of [".hero", "#cloudflare"]) {
       const button = document.querySelector(`${section} a[href^="https://deploy.workers.cloudflare.com/"]`);
       expect(button?.textContent).toBe("Deploy to Cloudflare");
@@ -90,6 +105,12 @@ describe("Cloudflare self-hosting guide", () => {
     }
     expect(document.querySelector(`a[href="${repo}"]`)).not.toBeNull();
     expect(document.querySelector('.hero a[href="#cloudflare"]')).not.toBeNull();
+    expect(document.querySelector('.hero a[href="#vercel"]')).not.toBeNull();
+    const vercel = document.querySelector("#vercel")?.textContent;
+    expect(vercel).toContain("Neon Free");
+    expect(vercel).toContain("private Vercel Blob store");
+    expect(vercel).toContain("UPTODO-SETUP.txt");
+    expect(document.querySelector('#vercel a[href="#connect"]')).not.toBeNull();
     const dashboard = document.querySelector("main section");
     expect(dashboard?.id).toBe("cloudflare");
     expect(dashboard?.textContent).toContain("D1");
@@ -112,11 +133,14 @@ describe("Cloudflare self-hosting guide", () => {
     expect(document.querySelector('#cloudflare a[href="#connect"]')).not.toBeNull();
     expect(document.querySelector('a[href*="deploy.workers.cloudflare.com"]')).toBeNull();
     expect(document.body.textContent).not.toContain("Deploy to Cloudflare");
+    expect(document.querySelector('a[href*="vercel.com/new/clone"]')).toBeNull();
+    expect(document.body.textContent).not.toContain("Deploy to Vercel");
   });
 
   it.each(["https://github.com/example/uptodo-server", "https://gitlab.com/example/group/uptodo-server"])(
-    "opens the Cloudflare deployment flow for %s", async template => {
+    "opens both deployment flows for %s", async template => {
       const document = await buildGuide(template);
+      expectVercelButtons(document, template);
       const button = document.querySelector('#cloudflare a[href^="https://deploy.workers.cloudflare.com/"]');
       expect(button?.textContent).toBe("Deploy to Cloudflare");
       expect(button?.getAttribute("href")).toBe(`https://deploy.workers.cloudflare.com/?url=${encodeURIComponent(template)}`);

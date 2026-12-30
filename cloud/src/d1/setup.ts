@@ -1,3 +1,4 @@
+import { setupInstructions } from "../setup-instructions.js";
 import { z } from "zod";
 import { hash, secret } from "../credentials.js";
 import type { Database } from "../db.js";
@@ -47,17 +48,7 @@ export async function ensureSetup(db: Database, origin?: string): Promise<void> 
     RETURNING id`, [digest, state.digest, state.etag]);
   if (!reserved) return;
 
-  const instructions = [
-    "Create your first UpTodo account on your own server.",
-    "Keep this file private. The registration key works once and expires in 24 hours.",
-    ...(origin ? ["", "For a web account, open the link below.", `${origin}/app#setup/${token}`] : []),
-    "",
-    "To use the Apple app, create the account there first. Select Your own server, then Create account.",
-    "Copy the next line into Registration key.",
-    token,
-    "Open /health on your server to replace an expired key.",
-    "",
-  ].join("\n");
+  const instructions = setupInstructions(token, origin);
   const saved = await store.put(file, instructions, {
     onlyIf: previous ? { etagMatches: previous.etag } : { etagDoesNotMatch: "*" },
     httpMetadata: { contentType: "text/plain; charset=utf-8", cacheControl: "no-store" },
