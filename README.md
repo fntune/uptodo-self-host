@@ -23,6 +23,8 @@ Choose one database option for your new server.
 
 Choose your personal Git account and a new private repository. Confirm the **private** Vercel Blob store. UpTodo creates the tables and generates the keys during deployment. Download `UPTODO-SETUP.txt` from the private store. Use [Vercel Hobby](https://vercel.com/docs/plans/hobby) only for personal, noncommercial projects.
 
+Vercel can also supply database settings to preview builds and local development. Review the environment scopes and storage connections before adding collaborators.
+
 ## Create your account
 
 Keep the setup file private. Anyone with it can create the first account.

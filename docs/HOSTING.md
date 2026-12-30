@@ -23,6 +23,8 @@ Choose a database in the [hosting guide](https://uptodo.ai/hosting#vercel) or th
 2. Wait for deployment. UpTodo creates the tables and generates the keys. Neither option requires a terminal.
 3. Download `UPTODO-SETUP.txt` from the private store and [create your first account](#use-the-setup-file).
 
+Keep the repository private. Both setup paths can give preview builds and local development access to database settings. Check the environment scopes and storage connections in Vercel before inviting collaborators or building untrusted changes.
+
 Only the production deployment initializes the server. The installer checks that the database is empty on first use and records the Vercel project ID. For updates, deploy the same project with the original database and store. The installer keeps the capture key in the database. If you already configured PostgreSQL manually, keep your settings and use the [terminal instructions](#install-the-postgresql-server-from-a-terminal).
 
 Once a day, [Vercel Schedules](https://vercel.com/docs/schedules/handle-runs) sends a message to the private maintenance queue. The automatic installation needs no public maintenance endpoint or cron secret.
