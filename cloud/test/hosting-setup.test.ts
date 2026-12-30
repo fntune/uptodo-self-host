@@ -53,11 +53,11 @@ for (const provider of ["cloudflare", "vercel"]) it(`prepares private ${provider
   expect(report).toMatch(/original recovery code.*before you sign in/);
   expect(report).toMatch(/For web access only[\s\S]*Generate a new workspace ID/);
   if (provider === "cloudflare") {
-    const manifest = JSON.parse(await readFile(new URL("../../wrangler.jsonc", import.meta.url), "utf8"));
+    const manifest = JSON.parse(await readFile(new URL("../../wrangler.postgres.jsonc", import.meta.url), "utf8"));
     expect(report).toContain(`wrangler r2 bucket create ${manifest.r2_buckets[0].bucket_name}\n`);
     expect(report).toContain(`wrangler queues create ${manifest.queues.consumers[0].queue}\n`);
     expect(report).toContain('deploy --env=""');
-    expect(report).toContain("--config ../wrangler.jsonc --secrets-file");
+    expect(report).toContain("--config ../wrangler.postgres.jsonc --secrets-file");
   } else {
     expect(report).toContain("vercel.json");
     expect(report).toContain("/api/research");

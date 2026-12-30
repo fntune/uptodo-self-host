@@ -3,20 +3,28 @@ import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { CloudItem, Fields, SharedChange, SharedReceipt, sourceIdentity, type SharedCommand } from "@uptodo/protocol";
 import type { Connection, Database } from "./db.js";
-import { workspaceWriteLock } from "./items.js";
+import { itemRead, itemWrite } from "./d1/item-write.js";
+import { d1Json, parseD1Item } from "./d1/items.js";
+import { withWorkspaceWrite } from "./items.js";
 import { canonicalId, captureHash, enqueueSource, grantFor, nextCursor, recordGrant, type Grant } from "./grants.js";
 
 type Item = z.infer<typeof CloudItem>;
 type ItemFields = z.infer<typeof Fields>;
 type Edit = Extract<SharedCommand, { op: "edit" }>;
-const changeProjection = `
+const changeProjection = (db: Connection) => `
   g.change_cursor AS cursor,g.item_id AS "itemId",g.epoch AS "grantEpoch",g.change_cursor AS version,g.state,
   CASE WHEN g.state='active' AND NOT i.deleted
-    THEN jsonb_build_object('id',i.id,'kind',i.kind,'fields',i.fields,'version',i.version,'deleted',false)
+    THEN ${db.d1
+      ? "json_object('id',i.id,'kind',i.kind,'fields',json(i.fields),'version',i.version,'deleted',json('false'))"
+      : "jsonb_build_object('id',i.id,'kind',i.kind,'fields',i.fields,'version',i.version,'deleted',false)"}
   END AS snapshot
 `;
-function parseChange({ snapshot, ...change }: Record<string, unknown>): SharedChange {
-  return SharedChange.parse(snapshot ? { ...change, snapshot } : change);
+function parseChange(db: Connection, { snapshot, ...change }: Record<string, unknown>): SharedChange {
+  return SharedChange.parse(snapshot ? { ...change, snapshot: db.d1 ? d1Json(snapshot) : snapshot } : change);
+}
+
+function parseOccurrence(row: Record<string, unknown>) {
+  return { ...row, payload: d1Json(row.payload), receivedAt: new Date(z.number().parse(row.receivedAt) * 1000) };
 }
 const ledgerRow = z.object({
   request_hash: z.string(),
@@ -35,15 +43,14 @@ export class SharedItems {
   constructor(readonly db: Database, readonly workspace: string, readonly key: string) {}
 
   async commandReceipts(ids: string[]): Promise<SharedReceipt[]> {
-    const rows = await this.db.query(`
-      SELECT receipt FROM cloud_shared_commands WHERE workspace=$1 AND command_id=ANY($2::uuid[])
-    `, [this.workspace, ids]);
-    return rows.map(row => SharedReceipt.parse(row.receipt));
+    const rows = await itemRead(this.db, `
+      SELECT receipt FROM cloud_shared_commands WHERE workspace=$1 AND command_id ${this.db.d1 ? "IN (SELECT value FROM json_each(?2))" : "=ANY($2::uuid[])"}
+    `, [this.workspace, this.db.d1 ? JSON.stringify(ids) : ids]);
+    return rows.map(row => SharedReceipt.parse(this.db.d1 ? d1Json(row.receipt) : row.receipt));
   }
 
   async command(command: SharedCommand): Promise<SharedReceipt> {
-    return this.db.transaction(async tx => {
-      await tx.query(workspaceWriteLock, [this.workspace]);
+    return withWorkspaceWrite(this.db, this.workspace, async tx => {
       const requestHash = this.digest("command:v2", command);
       const replay = await this.receipt(tx, command.commandId);
       if (replay) {
@@ -72,7 +79,7 @@ export class SharedItems {
         const [accepted] = await tx.query(`
           SELECT receipt FROM cloud_shared_commands WHERE workspace=$1 AND root_intent_id=$2 AND status='accepted'
         `, [this.workspace, root]);
-        const previous = original ? original.receipt : accepted ? SharedReceipt.parse(accepted.receipt) : undefined;
+        const previous = original ? original.receipt : accepted ? SharedReceipt.parse(tx.d1 ? d1Json(accepted.receipt) : accepted.receipt) : undefined;
         if (previous) {
           result = this.result(command, itemId, grant, "conflict", {
             replacementId: previous.commandId,
@@ -113,8 +120,8 @@ export class SharedItems {
   }
 
   async changes(after: number, limit = 50) {
-    const rows = await this.db.query(`
-      SELECT ${changeProjection}
+    const rows = await itemRead(this.db, `
+      SELECT ${changeProjection(this.db)}
       FROM cloud_grants g LEFT JOIN cloud_items i ON i.workspace=g.workspace AND i.id=g.item_id
       WHERE g.workspace=$1 AND g.change_cursor>$2
       ORDER BY g.change_cursor LIMIT $3
@@ -122,7 +129,7 @@ export class SharedItems {
     const changes: SharedChange[] = [];
     let bytes = 0;
     for (const row of rows.slice(0, limit)) {
-      const change = parseChange(row);
+      const change = parseChange(this.db, row);
       const size = Buffer.byteLength(JSON.stringify(change));
       if (changes.length && bytes + size > 3_000_000) break;
       changes.push(change);
@@ -133,30 +140,29 @@ export class SharedItems {
 
   async current(itemId: string): Promise<SharedChange | undefined> {
     const id = await canonicalId(this.db, this.workspace, itemId);
-    const [row] = await this.db.query(`
-      SELECT ${changeProjection}
+    const [row] = await itemRead(this.db, `
+      SELECT ${changeProjection(this.db)}
       FROM cloud_grants g LEFT JOIN cloud_items i ON i.workspace=g.workspace AND i.id=g.item_id
       WHERE g.workspace=$1 AND g.item_id=$2
     `, [this.workspace, id]);
-    return row ? parseChange(row) : undefined;
+    return row ? parseChange(this.db, row) : undefined;
   }
 
   async occurrences(itemId: string, after?: string) {
     const id = await canonicalId(this.db, this.workspace, itemId);
-    const rows = await this.db.query(`
+    const rows = await itemRead(this.db, `
       SELECT c.id,c.payload,c.received_at AS "receivedAt",r.request_id AS "requestId" FROM cloud_capture_occurrences c
       JOIN cloud_grants g ON g.workspace=c.workspace AND g.item_id=c.item_id AND g.state='active'
       LEFT JOIN cloud_capture_receipts r ON r.workspace=c.workspace AND r.occurrence_id=c.id
-      WHERE c.workspace=$1 AND c.item_id=$2 AND ($3::uuid IS NULL OR c.id>$3::uuid)
+      WHERE c.workspace=$1 AND c.item_id=$2 AND (${this.db.d1 ? "?3 IS NULL OR c.id>?3" : "$3::uuid IS NULL OR c.id>$3::uuid"})
       ORDER BY c.id LIMIT 26
     `, [this.workspace, id, after ?? null]);
     const page = rows.slice(0, 25);
-    return { occurrences: page, cursor: page.at(-1)?.id ?? after ?? null, hasMore: rows.length > 25 };
+    return { occurrences: this.db.d1 ? page.map(parseOccurrence) : page, cursor: page.at(-1)?.id ?? after ?? null, hasMore: rows.length > 25 };
   }
 
   async preservation(itemId: string) {
-    return this.db.transaction(async tx => {
-      await tx.query(workspaceWriteLock, [this.workspace]);
+    return withWorkspaceWrite(this.db, this.workspace, async tx => {
       const id = await canonicalId(tx, this.workspace, itemId);
       const grant = await grantFor(tx, this.workspace, id);
       if (grant?.state !== "revoking" || !grant.preservationId || grant.frozenVersion === null) return;
@@ -181,7 +187,13 @@ export class SharedItems {
       return {
         grantEpoch: grant.epoch, version: grant.frozenVersion, preservationId: grant.preservationId,
         snapshot: { ...item, version: grant.frozenVersion, deleted: false },
-        occurrences, evidence, attachments, analyses,
+        occurrences: tx.d1 ? occurrences.map(parseOccurrence) : occurrences,
+        evidence: tx.d1 ? evidence.map(row => ({
+          ...row, metadata: d1Json(row.metadata), coverage: d1Json(row.coverage),
+          fetchedAt: new Date(z.number().parse(row.fetchedAt) * 1000),
+        })) : evidence,
+        attachments,
+        analyses: tx.d1 ? analyses.map(row => ({ ...row, payload: d1Json(row.payload) })) : analyses,
       };
     });
   }
@@ -192,13 +204,14 @@ export class SharedItems {
 
   private async item(tx: Connection, itemId: string): Promise<Item | undefined> {
     const [row] = await tx.query("SELECT id,kind,fields,version,deleted FROM cloud_items WHERE workspace=$1 AND id=$2", [this.workspace, itemId]);
-    return row ? CloudItem.parse(row) : undefined;
+    if (!row) return;
+    return tx.d1 ? parseD1Item(row) : CloudItem.parse(row);
   }
 
   private async baseFields(tx: Connection, item: Item, version: number): Promise<ItemFields | undefined> {
     if (item.version === version) return item.fields;
     const [row] = await tx.query("SELECT fields FROM cloud_revisions WHERE workspace=$1 AND item_id=$2 AND version=$3", [this.workspace, item.id, version]);
-    return row ? Fields.parse(row.fields) : undefined;
+    return row ? Fields.parse(tx.d1 ? d1Json(row.fields) : row.fields) : undefined;
   }
 
   private editBaseHash(command: Edit, fields: ItemFields): string {
@@ -215,17 +228,17 @@ export class SharedItems {
   }
 
   private async remember(tx: Connection, root: string, hash: string, intent: string, base: string | null, receipt: SharedReceipt): Promise<void> {
-    await tx.query(`
+    await itemWrite(tx, `
       INSERT INTO cloud_shared_commands(workspace,command_id,root_intent_id,request_hash,intent_hash,base_hash,status,receipt)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8)
     `, [this.workspace, receipt.commandId, root, hash, intent, base, receipt.status, JSON.stringify(receipt)]);
   }
 
   private async receipt(tx: Connection, id: string): Promise<LedgerRow | undefined> {
-    const [row] = await tx.query(`
+    const [row] = await itemRead(tx, `
       SELECT request_hash,intent_hash,base_hash,root_intent_id,receipt FROM cloud_shared_commands WHERE workspace=$1 AND command_id=$2
     `, [this.workspace, id]);
-    return row ? ledgerRow.parse(row) : undefined;
+    return row ? ledgerRow.parse(tx.d1 ? { ...row, receipt: d1Json(row.receipt) } : row) : undefined;
   }
 
   private async advance(tx: Connection, id: string, epoch: number, state: Exclude<Grant["state"], "revoking">): Promise<Grant> {
@@ -246,10 +259,12 @@ export class SharedItems {
       sourceIdentity(command.patch.url) !== sourceIdentity(item.fields.url ?? "")) {
       return this.result(command, id, grant, "conflict");
     }
-    await tx.query("INSERT INTO cloud_revisions(workspace,item_id,version,fields) VALUES($1,$2,$3,$4::jsonb)",
+    await itemWrite(tx, "INSERT INTO cloud_revisions(workspace,item_id,version,fields) VALUES($1,$2,$3,$4)",
       [this.workspace, id, item.version, JSON.stringify(item.fields)]);
     const next = await this.advance(tx, id, grant.epoch, "active");
-    await tx.query("UPDATE cloud_items SET fields=fields || $3::jsonb,version=$4,updated_at=now() WHERE workspace=$1 AND id=$2",
+    await itemWrite(tx, tx.d1
+      ? "UPDATE cloud_items SET fields=json_patch(fields,?3),version=?4,updated_at=unixepoch() WHERE workspace=?1 AND id=?2"
+      : "UPDATE cloud_items SET fields=fields || $3::jsonb,version=$4,updated_at=now() WHERE workspace=$1 AND id=$2",
       [this.workspace, id, JSON.stringify(command.patch), next.cursor]);
     if (command.patch.url && command.patch.url !== item.fields.url) {
       await enqueueSource(tx, this.workspace, id, next.epoch, command.patch.url);
@@ -269,15 +284,15 @@ export class SharedItems {
       const hash = this.digest("source:v2", identity);
       const [existing] = await tx.query("SELECT item_id FROM cloud_capture_sources WHERE workspace=$1 AND identity_hash=$2", [this.workspace, hash]);
       if (existing && existing.item_id !== id) return this.result(command, id, grant, "conflict");
-      await tx.query(`
+      await itemWrite(tx, `
         INSERT INTO cloud_capture_sources(workspace,identity_hash,item_id,revoked) VALUES($1,$2,$3,false)
         ON CONFLICT(workspace,identity_hash) DO UPDATE SET revoked=false
       `, [this.workspace, hash, id]);
     }
     const next = await this.advance(tx, id, (grant?.epoch ?? 0) + 1, "active");
-    await tx.query(`
-      INSERT INTO cloud_items(workspace,id,kind,fields,version) VALUES($1,$2,$3,$4::jsonb,$5)
-      ON CONFLICT(workspace,id) DO UPDATE SET fields=excluded.fields,version=excluded.version,deleted=false,updated_at=now()
+    await itemWrite(tx, `
+      INSERT INTO cloud_items(workspace,id,kind,fields,version) VALUES($1,$2,$3,$4,$5)
+      ON CONFLICT(workspace,id) DO UPDATE SET fields=excluded.fields,version=excluded.version,deleted=false,updated_at=${tx.d1 ? "unixepoch()" : "now()"}
     `, [this.workspace, id, command.kind, JSON.stringify(command.fields), next.cursor]);
     if (command.kind === "resource") await enqueueSource(tx, this.workspace, id, next.epoch, command.fields.url);
     return this.result(command, id, next, "accepted");
@@ -298,16 +313,16 @@ export class SharedItems {
       frozenVersion: item.version, preservationId: randomUUID(),
     };
     await recordGrant(tx, this.workspace, id, next);
-    await tx.query("UPDATE cloud_items SET deleted=true,version=$3,updated_at=now() WHERE workspace=$1 AND id=$2", [this.workspace, id, next.cursor]);
-    await tx.query("UPDATE cloud_capture_sources SET revoked=true WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
+    await itemWrite(tx, `UPDATE cloud_items SET deleted=true,version=$3,updated_at=${tx.d1 ? "unixepoch()" : "now()"} WHERE workspace=$1 AND id=$2`, [this.workspace, id, next.cursor]);
+    await itemWrite(tx, "UPDATE cloud_capture_sources SET revoked=true WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
     if (item.kind === "resource" && item.fields.url) {
       const identity = sourceIdentity(item.fields.url);
-      if (identity) await tx.query(`
+      if (identity) await itemWrite(tx, `
         INSERT INTO cloud_capture_sources(workspace,identity_hash,item_id,revoked) VALUES($1,$2,$3,true)
         ON CONFLICT(workspace,identity_hash) DO NOTHING
       `, [this.workspace, this.digest("source:v2", identity), id]);
     }
-    await tx.query("DELETE FROM cloud_enrichment_jobs WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
+    await itemWrite(tx, "DELETE FROM cloud_enrichment_jobs WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
     return this.result(command, id, next, "accepted");
   }
 
@@ -334,13 +349,18 @@ export class SharedItems {
   }
 
   private async erase(tx: Connection, id: string, cursor: number): Promise<boolean> {
-    await tx.query("UPDATE cloud_items SET deleted=true,fields='{}'::jsonb,version=$3,updated_at=now() WHERE workspace=$1 AND id=$2", [this.workspace, id, cursor]);
-    await tx.query("UPDATE cloud_capture_sources SET revoked=true WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
-    await tx.query("DELETE FROM cloud_revisions WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
-    await tx.query("DELETE FROM cloud_capture_occurrences WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
-    await tx.query("DELETE FROM cloud_enrichment_jobs WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
-    await tx.query("DELETE FROM cloud_evidence WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
-    await tx.query("DELETE FROM cloud_grok_analysis WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
+    await itemWrite(tx, `UPDATE cloud_items SET deleted=true,fields='{}',version=$3,updated_at=${tx.d1 ? "unixepoch()" : "now()"} WHERE workspace=$1 AND id=$2`, [this.workspace, id, cursor]);
+    await itemWrite(tx, "UPDATE cloud_capture_sources SET revoked=true WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
+    await itemWrite(tx, "DELETE FROM cloud_revisions WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
+    await itemWrite(tx, "DELETE FROM cloud_capture_occurrences WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
+    await itemWrite(tx, "DELETE FROM cloud_enrichment_jobs WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
+    await itemWrite(tx, "DELETE FROM cloud_evidence WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
+    await itemWrite(tx, "DELETE FROM cloud_grok_analysis WHERE workspace=$1 AND item_id=$2", [this.workspace, id]);
+    if (tx.d1) {
+      const [media] = await tx.query("SELECT 1 FROM cloud_media WHERE workspace=?1 AND item_id=?2 LIMIT 1", [this.workspace, id]);
+      if (media) await itemWrite(tx, "UPDATE cloud_media SET state='erasing',next_check_at=unixepoch() WHERE workspace=?1 AND item_id=?2", [this.workspace, id]);
+      return !!media;
+    }
     const erasing = await tx.query(`
       UPDATE cloud_media SET state='erasing',next_check_at=now() WHERE workspace=$1 AND item_id=$2 RETURNING id
     `, [this.workspace, id]);

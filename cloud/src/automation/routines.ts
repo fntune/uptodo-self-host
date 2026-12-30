@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ID } from "@uptodo/protocol";
 import type { Database } from "../db.js";
+import { itemRead } from "../d1/item-write.js";
+import { d1Json } from "../d1/items.js";
 import type { XBookmarks } from "./x.js";
 import { workspaceWriteLock } from "../items.js";
 import { syncBookmarks, type ScanProgress } from "./bookmarks.js";
@@ -99,18 +101,25 @@ export async function runRoutines(input: {
 }
 
 export async function routineHistory(db: Database, workspace: string) {
-  const rows = await db.query(`SELECT r.id,r.routine,r.scheduled_date::text AS "scheduledDate",
+  const resources = db.d1
+    ? `json_group_array(json_object('id',i.id,'title',coalesce(i.fields->>'title','Saved link'),
+        'tags',json(coalesce(i.fields->'tags','[]'))) ORDER BY i.id)`
+    : `jsonb_agg(jsonb_build_object('id',i.id,'title',coalesce(i.fields->>'title','Saved link'),
+        'tags',coalesce(i.fields->'tags','[]'::jsonb)) ORDER BY i.id)`;
+  const rows = await itemRead(db, `SELECT r.id,r.routine,CAST(r.scheduled_date AS TEXT) AS "scheduledDate",
       r.window_start AS "windowStart",r.window_end AS "windowEnd",r.state,r.result,
-      COALESCE((SELECT jsonb_agg(jsonb_build_object('id',i.id,'title',COALESCE(i.fields->>'title','Saved link'),
-        'tags',COALESCE(i.fields->'tags','[]'::jsonb)) ORDER BY i.id)
+      COALESCE((SELECT ${resources}
       FROM cloud_routine_dependencies d
       JOIN cloud_grants g ON g.workspace=d.workspace AND g.item_id=d.item_id AND g.epoch=d.epoch AND g.state='active'
       JOIN cloud_items i ON i.workspace=d.workspace AND i.id=d.item_id AND NOT i.deleted
-      WHERE d.workspace=r.workspace AND d.run_id=r.id), '[]'::jsonb) AS resources
+      WHERE d.workspace=r.workspace AND d.run_id=r.id), '[]') AS resources
     FROM cloud_routine_runs r WHERE workspace=$1 AND state<>'running'
     ORDER BY scheduled_date DESC,routine LIMIT 30`, [ID.parse(workspace)]);
   return rows.map(row => {
-    const run = outputRow.parse(row);
+    const run = outputRow.parse(db.d1 ? {
+      ...row, resources: d1Json(row.resources), result: row.result === null ? undefined : d1Json(row.result),
+      windowStart: z.number().parse(row.windowStart) * 1000, windowEnd: z.number().parse(row.windowEnd) * 1000,
+    } : row);
     const themes = new Map<string, string[]>();
     if (run.routine === "kb-maintenance") for (const resource of run.resources) for (const tag of new Set(resource.tags)) {
       themes.set(tag, [...(themes.get(tag) ?? []), resource.id]);

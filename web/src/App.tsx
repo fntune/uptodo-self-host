@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { CloudItem, Fields, Kind, related, snippet, title } from "@uptodo/protocol";
 import type { FormEvent } from "react";
@@ -36,7 +36,12 @@ export function App() {
   const pendingItem = useRef(selected);
   const [query, setQuery] = useState(""), [project, setProject] = useState<string>();
   const [searchMode, setSearchMode] = useState<"loading" | "hybrid" | "keyword">();
-  const [settings, setSettings] = useState(!localStorage.getItem("uptodo-started") || ["cloud", "custom"].includes(localStorage.getItem("uptodo-mode") ?? "")), [capture, setCapture] = useState(false);
+  const [settings, setSettings] = useState<boolean | { setupKey: string }>(() => {
+    const setupKey = location.hash.match(/^#setup\/([a-zA-Z0-9_-]{43})$/)?.[1];
+    if (setupKey) return { setupKey };
+    return !localStorage.getItem("uptodo-started") || ["cloud", "custom"].includes(localStorage.getItem("uptodo-mode") ?? "");
+  });
+  const [capture, setCapture] = useState(false);
   const [message, setMessage] = useState(""), [loading, setLoading] = useState(true), [mode, setMode] = useState<Mode>("local");
   const flush = useRef<() => Promise<boolean>>(async () => true);
   const refreshVersion = useRef(0);
@@ -135,7 +140,10 @@ export function App() {
       if (version === refreshVersion.current) { setSettings(false); setMessage(errorText(error)); }
     }
   }
-  useEffect(() => { history.replaceState(null, "", `${location.pathname}${location.search}${selected ? `#item/${selected}` : ""}`); }, [selected]);
+  // Remove any setup key from browser history before the form appears.
+  useLayoutEffect(() => {
+    history.replaceState(null, "", `${location.pathname}${location.search}${selected ? `#item/${selected}` : ""}`);
+  }, [selected]);
   const current = items.find(item => item.id === selected);
   const matches: SearchResult[] = results ?? items;
   const filtered = matches.filter(item => {
@@ -176,7 +184,7 @@ export function App() {
       <footer className="list-footer"><Icon name={mode === "local" ? "device" : "cloud"} /><span>{mode === "local" ? "Saved in this browser" : "Selected server workspace"}</span></footer>
     </main>
     {current && repository ? <Detail key={`${mode}:${current.id}`} item={current} items={items} repository={repository} onSaved={saved} onPrivate={item => { saved(item); setSelected(undefined); setResults(undefined); setMessage("Cloud access stopped. Open UpTodo on a connected device to finish making this item private."); }} onWiki={value => { void openWiki(value); }} onOpen={id => { void navigate(() => setSelected(id)); }} onBack={() => { void navigate(() => setSelected(undefined)); }} flush={flush} /> : <section className="resting"><Icon name="note" /><h2>Select a capture</h2><p>Open an item from the list, or create a note, link, or task.</p><button onClick={() => setCapture(true)}><Icon name="plus" /> Create capture</button><kbd>⇧⌘N</kbd></section>}
-    {settings && <Settings mode={mode} repository={repository} items={items} onClose={() => { setSettings(false); localStorage.setItem("uptodo-started", "true"); }} onSwitch={switchRepository} onRefresh={refresh} onOpenAutomationItem={id => { void openAutomationItem(id); }} />}
+    {settings && <Settings setupKey={typeof settings === "object" ? settings.setupKey : undefined} mode={mode} repository={repository} items={items} onClose={() => { setSettings(false); localStorage.setItem("uptodo-started", "true"); }} onSwitch={switchRepository} onRefresh={refresh} onOpenAutomationItem={id => { void openAutomationItem(id); }} />}
     {capture && repository && <Capture repository={repository} onClose={() => setCapture(false)} onSaved={item => { saved(item); setCapture(false); void navigate(() => setSelected(item.id)); }} />}
   </div>;
 }
@@ -317,18 +325,21 @@ function Capture({ repository, onSaved, onClose }: { repository: Repository; onS
   return <div className="scrim"><section className="modal capture-modal" role="dialog" aria-modal="true" aria-labelledby="capture-heading"><button className="close" aria-label="Close capture" onClick={onClose}><Icon name="close" /></button><span className="eyebrow">NEW ITEM</span><h2 id="capture-heading">Create capture</h2><form onSubmit={event => { void submit(event); }}><div className="segmented" aria-label="Capture type">{(["note", "resource", "task", "project"] as const).map(value => <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>{value === "resource" ? "Link" : value === "project" ? "Space" : value}</button>)}</div><label>Title<input autoFocus placeholder="Enter a title" value={name} maxLength={1000} onChange={event => setName(event.target.value)} /></label>{kind === "resource" && <label>Link<input type="url" placeholder="https://…" required value={url} onChange={event => setURL(event.target.value)} /></label>}<label>Notes<textarea placeholder="Add notes…" value={body} onChange={event => setBody(event.target.value)} /></label>{error && <p role="alert" className="notice">{error}</p>}<footer><span>{repository.capabilities.location === "device" ? "Saved only in this browser" : "Saved to the connected server"}</span><button className="primary" disabled={working || (!name.trim() && !body.trim() && !url.trim())}>{working ? "Saving…" : "Save capture"}</button></footer></form></section></div>;
 }
 
-function Settings({ mode, repository, items, onClose, onSwitch, onRefresh, onOpenAutomationItem }: { mode: Mode; repository?: Repository; items: CloudItem[]; onClose(): void; onSwitch(repository: Repository, mode: Mode): Promise<void>; onRefresh(): Promise<void>; onOpenAutomationItem(id: string): void }) {
+function Settings({ setupKey, mode, repository, items, onClose, onSwitch, onRefresh, onOpenAutomationItem }: { setupKey?: string; mode: Mode; repository?: Repository; items: CloudItem[]; onClose(): void; onSwitch(repository: Repository, mode: Mode): Promise<void>; onRefresh(): Promise<void>; onOpenAutomationItem(id: string): void }) {
+  const [prefill, setPrefill] = useState(!!setupKey);
   const [choice, setChoice] = useState<Mode>(() => {
+    if (setupKey) return "custom";
     const stored = z.enum(["local", "cloud", "custom"]).catch(mode).parse(localStorage.getItem("uptodo-mode") ?? mode);
     const target = linkedItem();
     if (stored === "local" && target && !items.some(item => item.id === target)) return managed ? "cloud" : "custom";
     return stored;
   });
   const [origin, setOrigin] = useState(() => {
+    if (setupKey) return location.origin;
     const saved = localStorage.getItem("uptodo-server");
     return saved && saved !== hosted ? saved : managed ? "" : location.origin;
   });
-  const [workspace, setWorkspace] = useState(localStorage.getItem("uptodo-workspace") ?? "");
+  const [workspace, setWorkspace] = useState(setupKey ? "" : localStorage.getItem("uptodo-workspace") ?? "");
   const [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [pendingImport, setPendingImport] = useState<{ content: string; count: number }>();
   const dialog = useRef<HTMLElement>(null);
   async function connect(event: FormEvent<HTMLFormElement>) {
@@ -349,6 +360,9 @@ function Settings({ mode, repository, items, onClose, onSwitch, onRefresh, onOpe
         registrationKey: z.string().nullable().parse(data.get("registrationKey")) || undefined,
       };
       const server = choice === "cloud" ? hosted : origin;
+      if (setupKey && account?.registrationKey === setupKey && (choice !== "custom" || server !== location.origin)) {
+        throw new Error("Use this registration key only on the server that created it.");
+      }
       const next = await RemoteRepository.connect(server, workspace, password, account);
       await onSwitch(next, choice);
       localStorage.setItem("uptodo-server", server);
@@ -360,8 +374,8 @@ function Settings({ mode, repository, items, onClose, onSwitch, onRefresh, onOpe
   async function inspectImport(file: File) { try { if (file.size > 100 * 1024 * 1024) throw new Error("Choose an export smaller than 100 MB."); const content = await file.text(); const preview = z.object({ format: z.literal("uptodo-items"), version: z.literal(1), items: z.array(CloudItem) }).parse(JSON.parse(content)); setPendingImport({ content, count: preview.items.filter(item => !item.deleted).length }); setMessage(""); } catch (error) { setMessage(errorText(error)); } }
   async function applyImport() { if (!pendingImport || !repository) return; setBusy(true); try { const count = await importItems(repository, pendingImport.content); setMessage(`Imported ${count} captures.`); setPendingImport(undefined); await onRefresh(); } catch (error) { setMessage(errorText(error)); } finally { setBusy(false); } }
   useEffect(() => { const prior = document.activeElement; dialog.current?.focus(); return () => { if (prior instanceof HTMLElement) prior.focus(); }; }, []);
-  return <div className="scrim"><section ref={dialog} tabIndex={-1} className="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-heading"><button className="close" aria-label="Close data settings" onClick={onClose}><Icon name="close" /></button><span className="eyebrow">WORKSPACE SETTINGS</span><h2 id="settings-heading">Data &amp; connections</h2><p className="modal-intro">Choose local storage, UpTodo Cloud, or your own server.</p><form onSubmit={event => { void connect(event); }}><div className="mode-options">{([{ id: "local", name: "Fully local", note: "Keep your library in this browser. No account needed.", icon: "device" }, { id: "cloud", name: "UpTodo Cloud", note: "Your selected workspace, available across devices and MCP.", icon: "cloud" }, { id: "custom", name: "Your own server", note: "Connect a server and database you control.", icon: "server" }] as const).map(option => <label className={choice === option.id ? "chosen" : ""} key={option.id}><input type="radio" name="mode" value={option.id} checked={choice === option.id} onChange={() => setChoice(option.id)} /><Icon name={option.icon} /><span><strong>{option.name}</strong><small>{option.note}</small></span><span className="radio-dot" /></label>)}</div>{choice !== "local" && <SignInFields key={choice} custom={choice === "custom"} server={choice === "cloud" ? hosted : origin}
-      changeServer={setOrigin} workspace={workspace} changeWorkspace={setWorkspace} />}{choice === "local" && <p className="data-note">Local web data stays in this browser profile. Export a backup before clearing browser storage. The native apps keep their own local workspace on disk.</p>}<button className="primary wide" disabled={busy}>{busy ? "Connecting…" : choice === "local" ? "Use local library" : "Connect workspace"}</button></form><div className="transfer"><h3>Export & import</h3><p>Export notes, links, tasks and connections in an open JSON format.</p><div className="transfer-actions"><button onClick={download} disabled={!repository || busy}>Export library <Icon name="external" /></button><label className="file-button">Import export<input type="file" accept="application/json,.json" disabled={!repository || busy} onChange={event => { const file = event.target.files?.[0]; if (file) void inspectImport(file); event.target.value = ""; }} /></label></div>{pendingImport && <div className="notice"><p>Import {pendingImport.count} captures into <strong>{mode === "local" ? "this browser" : repository instanceof RemoteRepository ? repository.origin : "your server"}</strong>?{mode !== "local" ? " The server and its authorized MCP clients will be able to read this content." : ""}</p><button disabled={busy} onClick={() => { void applyImport(); }}>Import {pendingImport.count} captures</button><button onClick={() => setPendingImport(undefined)}>Cancel</button></div>}</div>{repository instanceof RemoteRepository && repository.capabilities.sharedCommands ? <Automation repository={repository} onOpen={onOpenAutomationItem} /> : null}{repository?.capabilities.remoteMCP && repository instanceof RemoteRepository && <div key={`${repository.origin}/${repository.workspace}`}><ProcessingSettings repository={repository} /><AssistantSettings repository={repository} items={items} /></div>}
+  return <div className="scrim"><section ref={dialog} tabIndex={-1} className="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-heading"><button className="close" aria-label="Close data settings" onClick={onClose}><Icon name="close" /></button><span className="eyebrow">WORKSPACE SETTINGS</span><h2 id="settings-heading">Data &amp; connections</h2><p className="modal-intro">Choose local storage, UpTodo Cloud, or your own server.</p><form onSubmit={event => { void connect(event); }}><div className="mode-options">{([{ id: "local", name: "Fully local", note: "Keep your library in this browser. No account needed.", icon: "device" }, { id: "cloud", name: "UpTodo Cloud", note: "Your selected workspace, available across devices and MCP.", icon: "cloud" }, { id: "custom", name: "Your own server", note: "Connect a server and database you control.", icon: "server" }] as const).map(option => <label className={choice === option.id ? "chosen" : ""} key={option.id}><input type="radio" name="mode" value={option.id} checked={choice === option.id} onChange={() => { setPrefill(false); setChoice(option.id); }} /><Icon name={option.icon} /><span><strong>{option.name}</strong><small>{option.note}</small></span><span className="radio-dot" /></label>)}</div>{choice !== "local" && <SignInFields key={choice} custom={choice === "custom"} server={choice === "cloud" ? hosted : origin}
+      setupKey={prefill ? setupKey : undefined} changeServer={value => { setPrefill(false); setOrigin(value); }} workspace={workspace} changeWorkspace={setWorkspace} />}{choice === "local" && <p className="data-note">Local web data stays in this browser profile. Export a backup before clearing browser storage. The native apps keep their own local workspace on disk.</p>}<button className="primary wide" disabled={busy}>{busy ? "Connecting…" : choice === "local" ? "Use local library" : "Connect workspace"}</button></form><div className="transfer"><h3>Export & import</h3><p>Export notes, links, tasks and connections in an open JSON format.</p><div className="transfer-actions"><button onClick={download} disabled={!repository || busy}>Export library <Icon name="external" /></button><label className="file-button">Import export<input type="file" accept="application/json,.json" disabled={!repository || busy} onChange={event => { const file = event.target.files?.[0]; if (file) void inspectImport(file); event.target.value = ""; }} /></label></div>{pendingImport && <div className="notice"><p>Import {pendingImport.count} captures into <strong>{mode === "local" ? "this browser" : repository instanceof RemoteRepository ? repository.origin : "your server"}</strong>?{mode !== "local" ? " The server and its authorized MCP clients will be able to read this content." : ""}</p><button disabled={busy} onClick={() => { void applyImport(); }}>Import {pendingImport.count} captures</button><button onClick={() => setPendingImport(undefined)}>Cancel</button></div>}</div>{repository instanceof RemoteRepository && repository.capabilities.sharedCommands ? <Automation repository={repository} onOpen={onOpenAutomationItem} /> : null}{repository?.capabilities.remoteMCP && repository instanceof RemoteRepository && <div key={`${repository.origin}/${repository.workspace}`}><ProcessingSettings repository={repository} /><AssistantSettings repository={repository} items={items} /></div>}
     <nav className="help-links" aria-label="Help"><a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a><a href="/support" target="_blank" rel="noreferrer">Contact support</a></nav>
     {message && <p className="notice" role="status">{message}</p>}</section></div>;
 }

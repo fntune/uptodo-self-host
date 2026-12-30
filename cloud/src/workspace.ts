@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { Fields, sourceIdentity } from "@uptodo/protocol";
 import type { Connection } from "./db.js";
+import { itemRead } from "./d1/item-write.js";
 import { captureHash } from "./grants.js";
 
 export type WorkspaceProtocol = 1 | 2;
 
 export async function workspaceProtocol(db: Connection, workspace: string): Promise<WorkspaceProtocol> {
-  const [row] = await db.query("SELECT 1 FROM cloud_workspaces WHERE workspace=$1", [workspace]);
+  const [row] = await itemRead(db, "SELECT 1 FROM cloud_workspaces WHERE workspace=$1", [workspace]);
   return row ? 2 : 1;
 }
 

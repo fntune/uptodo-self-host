@@ -40,7 +40,7 @@ function validate(input: SetupInput) {
 async function bindings(staging: boolean) {
   const { unstable_readConfig } = await import("wrangler");
   const config = unstable_readConfig({
-    config: fileURLToPath(new URL("../../wrangler.jsonc", import.meta.url)),
+    config: fileURLToPath(new URL("../../wrangler.postgres.jsonc", import.meta.url)),
     env: staging ? "staging" : "",
   });
   const bucket = config.r2_buckets.find(item => item.binding === "MEDIA")?.bucket_name;
@@ -48,7 +48,7 @@ async function bindings(staging: boolean) {
   const name = z.string().regex(/^[a-z0-9][a-z0-9_-]*$/i);
   const resource = z.object({ bucket: name, queue: name }).safeParse({ bucket, queue });
   if (!resource.success || !config.queues.consumers?.some(item => item.queue === queue)) {
-    throw new SetupError("Check the MEDIA bucket and RESEARCH queue in wrangler.jsonc.");
+    throw new SetupError("Check the MEDIA bucket and RESEARCH queue in wrangler.postgres.jsonc.");
   }
   return { ...resource.data, staging };
 }
@@ -59,14 +59,14 @@ function instructions(folder: string, worker?: Awaited<ReturnType<typeof binding
   const file = `"$HOME/${folder}/secrets.json"`;
   const migration = `pnpm --filter @uptodo/cloud exec node --import tsx -e 'process.env.DATABASE_URL = require(process.argv[1]).DATABASE_URL; import("./script/migrate.ts")' ${file}`;
   const deployment = worker ? [
-    "Sign in to your Cloudflare account. Confirm the Worker name in wrangler.jsonc.",
+    "Sign in to your Cloudflare account. Confirm the Worker name in wrangler.postgres.jsonc.",
     "pnpm --filter @uptodo/cloud exec wrangler login",
     "Enable R2 in the dashboard. Create a private bucket and research queue once in that account.",
     `pnpm --filter @uptodo/cloud exec wrangler r2 bucket create ${worker.bucket}`,
     `pnpm --filter @uptodo/cloud exec wrangler queues create ${worker.queue}`,
     "Build from the repository root. Deploy with the private settings file.",
     "pnpm build",
-    `pnpm --filter @uptodo/cloud exec wrangler deploy ${staging ? "--env staging" : '--env=""'} --config ../wrangler.jsonc --secrets-file ${file}`,
+    `pnpm --filter @uptodo/cloud exec wrangler deploy ${staging ? "--env staging" : '--env=""'} --config ../wrangler.postgres.jsonc --secrets-file ${file}`,
     staging ? "Check the test queue consumer. Leave custom domains and scheduled jobs disabled."
       : "Attach the HTTPS domain you selected to this Worker. Check the queue consumer and daily trigger.",
     "https://developers.cloudflare.com/workers/configuration/secrets/",

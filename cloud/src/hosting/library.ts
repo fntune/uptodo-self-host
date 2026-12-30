@@ -1,9 +1,14 @@
 import { z } from "zod";
+import { itemRead } from "../d1/item-write.js";
+import { parseD1Item } from "../d1/items.js";
+import { D1Library } from "../d1/library.js";
+import { searchLibrary } from "../d1/search.js";
 import type { Connection } from "../db.js";
 import { CloudItem, ID, Kind, plainExcerptOptions } from "../items.js";
 import { currentEvidence, evidenceId, joinedEvidence } from "../enrichment/evidence.js";
 import { coverage } from "../enrichment/model.js";
 
+export interface ListFilters { after?: string; project?: string; tasks?: boolean; projectsOnly?: boolean }
 export interface LibraryScope { workspace: string; projectId?: string }
 export const reference = z.object({
   id: ID, version: z.coerce.number().int().positive(),
@@ -18,21 +23,26 @@ export const contextItem = z.object({
 });
 const visible = `i.workspace=$1 AND NOT i.deleted
   AND (g.state IS NULL OR g.state='active')
-  AND ($2::text IS NULL OR i.fields->>'project'=$2 OR (i.id=$2 AND i.kind='project'))`;
+  AND (CAST($2 AS TEXT) IS NULL OR i.fields->>'project'=$2 OR (i.id=$2 AND i.kind='project'))`;
 const itemJoin = "FROM cloud_items i LEFT JOIN cloud_grants g ON g.workspace=i.workspace AND g.item_id=i.id";
 
 // Limit after checking visibility. A project with many matches in other projects still gets full pages.
 export class Library {
-  constructor(private readonly db: Connection, private readonly scope: LibraryScope) {}
+  private readonly d1?: D1Library;
+  constructor(private readonly db: Connection, private readonly scope: LibraryScope) {
+    if (db.d1) this.d1 = new D1Library(db, scope);
+  }
   private get keys() { return [this.scope.workspace, this.scope.projectId ?? null]; }
 
   async get(id: string) {
-    const [row] = await this.db.query(`SELECT i.id,i.kind,i.fields,i.version,i.deleted ${itemJoin}
+    const [row] = await itemRead(this.db, `SELECT i.id,i.kind,i.fields,i.version,i.deleted ${itemJoin}
       WHERE ${visible} AND i.id=$3`, [...this.keys, id]);
-    return row ? CloudItem.parse(row) : undefined;
+    if (!row) return undefined;
+    return this.d1 ? parseD1Item(row) : CloudItem.parse(row);
   }
 
-  async list(limit: number, filters: { after?: string; project?: string; tasks?: boolean; projectsOnly?: boolean } = {}) {
+  async list(limit: number, filters: ListFilters = {}) {
+    if (this.d1) return this.d1.list(limit, filters);
     const rows = await this.db.query(`SELECT i.id,i.kind,i.fields-'body'-'prompt'-'answer' AS fields,i.version,i.deleted ${itemJoin}
       WHERE ${visible} AND i.id>$3 AND ($4::text IS NULL OR i.fields->>'project'=$4)
       AND (NOT $5::boolean OR (i.kind='task' AND i.fields->>'status' IS DISTINCT FROM 'done'
@@ -42,7 +52,8 @@ export class Library {
   }
 
   async related(id: string, limit: number, after = "") {
-    const rows = await this.db.query(`
+    const position = this.d1 ? "instr" : "strpos";
+    const rows = await itemRead(this.db, `
       WITH available AS NOT MATERIALIZED (
         SELECT i.id,i.kind,i.fields ${itemJoin} WHERE ${visible}
       ), source AS (SELECT * FROM available WHERE id=$3),
@@ -56,15 +67,15 @@ export class Library {
         a.fields->>'sourceId'=s.id OR a.fields->>'targetId'=s.id OR a.fields->>'project'=s.id
         OR s.fields->>'sourceId'=a.id OR s.fields->>'targetId'=a.id OR s.fields->>'project'=a.id
         OR a.id IN (SELECT id FROM edges)
-        OR strpos(lower(a.fields->>'body'),'[['||lower(nullif(s.fields->>'title',''))||']]')>0
-        OR strpos(lower(s.fields->>'body'),'[['||lower(nullif(a.fields->>'title',''))||']]')>0
+        OR ${position}(lower(a.fields->>'body'),'[['||lower(nullif(s.fields->>'title',''))||']]')>0
+        OR ${position}(lower(s.fields->>'body'),'[['||lower(nullif(a.fields->>'title',''))||']]')>0
       ) ORDER BY a.id LIMIT $5`, [...this.keys, id, after, limit]);
     return z.array(z.object({ id: ID, kind: Kind, title: z.string() })).parse(rows);
   }
 
   async context(project: string, limit: number, after = "") {
     // Return the brief and each page in one snapshot. Keep long documents and media out of the response.
-    const rows = await this.db.query(`
+    const rows = this.d1 ? await this.d1.context(project, limit, after) : await this.db.query(`
       WITH selected AS (
         SELECT i.id,i.workspace,i.kind,i.fields,i.version,g.epoch ${itemJoin}
         WHERE ${visible} AND (
@@ -88,7 +99,7 @@ export class Library {
   }
 
   async search(query: string, limit: number, after = "") {
-    const rows = await this.db.query(`
+    const rows = this.d1 ? await searchLibrary(this.db, this.scope, query, limit, after) : await this.db.query(`
       WITH terms AS (SELECT websearch_to_tsquery('english',$3) english,websearch_to_tsquery('simple',$3) simple),
       hits AS (
         SELECT i.id,i.version,NULL::text AS "evidenceId",NULL::uuid AS "occurrenceId",
@@ -115,17 +126,17 @@ export class Library {
   }
 
   async occurrence(id: string, occurrenceId: string) {
-    const [row] = await this.db.query(`SELECT coalesce(o.payload->>'userNote','') || E'\\n' ||
+    const [row] = await itemRead(this.db, `SELECT coalesce(o.payload->>'userNote','') || $5 ||
       coalesce(o.payload->>'suppliedText','') AS text ${itemJoin}
       JOIN cloud_capture_occurrences o ON o.workspace=i.workspace AND o.item_id=i.id
-      WHERE ${visible} AND g.state='active' AND i.id=$3 AND o.id=$4`, [...this.keys, id, occurrenceId]);
+      WHERE ${visible} AND g.state='active' AND i.id=$3 AND o.id=$4`, [...this.keys, id, occurrenceId, "\n"]);
     return row ? z.string().parse(row.text) : undefined;
   }
 
   // A job stores references only. Recheck the source, version and sharing grant at delivery.
   async resolve(refs: z.infer<typeof reference>[]) {
     if (!refs.length) return [];
-    const rows = await this.db.query(`
+    const rows = this.d1 ? await this.d1.resolve(refs) : await this.db.query(`
       SELECT i.id,i.version,i.kind,coalesce(i.fields->>'title','Untitled') AS title,
         r."evidenceId",r."occurrenceId",left(coalesce(nullif(e.body,''),e.metadata->>'description',e.metadata->>'title',
           nullif(concat_ws(' ',o.payload->>'userNote',o.payload->>'suppliedText'),''),i.fields->>'body',i.fields->>'title',''),400) AS snippet

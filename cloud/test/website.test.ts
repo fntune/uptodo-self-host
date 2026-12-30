@@ -88,7 +88,20 @@ describe("Cloudflare self-hosting guide", () => {
       expect(button?.textContent).toBe("Deploy to Cloudflare");
       expect(new URL(button?.getAttribute("href") ?? "").searchParams.get("url")).toBe(repo);
     }
-    expect(document.querySelector(`a[href="${repo}/blob/main/schema.sql"]`)).not.toBeNull();
+    expect(document.querySelector(`a[href="${repo}"]`)).not.toBeNull();
+    expect(document.querySelector('.hero a[href="#cloudflare"]')).not.toBeNull();
+    const dashboard = document.querySelector("main section");
+    expect(dashboard?.id).toBe("cloudflare");
+    expect(dashboard?.textContent).toContain("D1");
+    expect(dashboard?.textContent).toContain("UPTODO-SETUP.txt");
+    expect(dashboard?.textContent).toContain("Keep both buckets private");
+    expect(dashboard?.textContent).not.toMatch(/schema\.sql|three keys|DATABASE_URL/);
+    expect(document.querySelector("#setup")?.textContent).toContain("--config ../wrangler.postgres.jsonc");
+    expect(document.querySelector("#connect")?.textContent).toContain("expire after 24 hours");
+    expect(document.querySelector("#connect")?.textContent).toContain("closes registration");
+    for (const link of document.querySelectorAll('a[href^="#"]')) {
+      expect(document.querySelector(link.getAttribute("href") ?? "")).not.toBeNull();
+    }
   });
 
   it("guides visitors through preparation and deployment without a public template", async () => {

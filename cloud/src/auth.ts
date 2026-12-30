@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, scryptSync } from "node:crypto";
+import { randomBytes, randomUUID, scryptSync } from "node:crypto";
 import { isIP } from "node:net";
 import { ipKeyGenerator } from "express-rate-limit";
 import { z } from "zod";
@@ -11,10 +11,11 @@ import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
 import { State, type Database } from "./db.js";
 import { Accounts, approveConnection, Credentials, EnrollmentConflict, grantActive, SignIn } from "./accounts.js";
 import { ID } from "./items.js";
+import { hash, secret } from "./credentials.js";
+import * as d1 from "./d1/auth.js";
 
 export const scopes = ["uptodo:read", "uptodo:write"];
-export function secret(): string { return randomBytes(32).toString("base64url"); }
-export function hash(value: string): string { return createHash("sha256").update(value).digest("hex"); }
+export { hash, secret };
 export function passwordHash(password: string): string { const salt = randomBytes(16).toString("hex"); return `${salt}:${scryptSync(password, salt, 64).toString("hex")}`; }
 
 function escape(value: string): string { return value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char); }
@@ -95,7 +96,7 @@ export class Auth implements OAuthServerProvider {
     if (grant?.clientId === client.client_id) await this.disconnect(grant.family);
   }
   private async disconnect(id: string): Promise<void> {
-    await this.db.query("DELETE FROM cloud_connections WHERE id=$1", [id]);
+    await this.db.query(`DELETE FROM cloud_connections WHERE id=${this.db.d1 ? "?1" : "$1"}`, [id]);
   }
 
   private login(kind: "device" | "web", expiresIn: number): RequestHandler {
@@ -166,17 +167,18 @@ export class Auth implements OAuthServerProvider {
     app.post("/api/session", this.login("web", 8 * 3600));
     app.post("/api/device", this.login("device", 365 * 86400));
     app.delete("/api/session", this.device, async (req, res) => {
-      await this.db.query("DELETE FROM oauth_state WHERE key=$1", [`web:${hash(req.headers.authorization!.slice(7))}`]); res.sendStatus(204);
+      await this.db.query(`DELETE FROM oauth_state WHERE key=${this.db.d1 ? "?1" : "$1"}`, [`web:${hash(req.headers.authorization!.slice(7))}`]); res.sendStatus(204);
     });
     app.get("/api/connections", this.device, async (_req, res) => {
-      const connections = await this.db.query(`
+      const connections = this.db.d1 ? await d1.connections(this.db, res.locals.membershipId) : await this.db.query(`
         SELECT id,client_name AS "clientName",project_id AS "projectId",scopes,created_at AS "createdAt",expires
         FROM cloud_connections WHERE membership_id=$1 AND expires>now() ORDER BY expires DESC
       `, [res.locals.membershipId]);
       res.json({ connections });
     });
     app.delete("/api/connections/:id", this.device, async (req, res) => {
-      await this.db.query("DELETE FROM cloud_connections WHERE id=$1 AND membership_id=$2",
+      await this.db.query(this.db.d1 ? "DELETE FROM cloud_connections WHERE id=?1 AND membership_id=?2"
+        : "DELETE FROM cloud_connections WHERE id=$1 AND membership_id=$2",
         [z.uuid().parse(req.params.id), res.locals.membershipId]);
       res.sendStatus(204);
     });
@@ -201,8 +203,8 @@ export function rateLimiter(db: Database, cloudflareIngress = false) {
       const ip = cloudflareIngress ? (edge && isIP(edge) ? edge : req.socket.remoteAddress) : req.ip;
       // Use the SDK's IPv6 /56 grouping. Keep client addresses out of the database.
       const key = `${req.baseUrl.toLowerCase()}:${hash(ipKeyGenerator(ip ?? "unknown"))}:`;
-      // Increment both counters in one statement. The first request starts each shared window.
-      const rows = z.array(counter).length(windows.length).parse(await db.query(`
+      // Increment both counters atomically. The first request starts each shared window.
+      const rows = z.array(counter).length(windows.length).parse(db.d1 ? await d1.incrementLimits(db, key, windows) : await db.query(`
         WITH periods AS (
           SELECT $1 || seconds::text AS key,seconds FROM unnest($2::int[]) AS seconds
         ), hits AS (

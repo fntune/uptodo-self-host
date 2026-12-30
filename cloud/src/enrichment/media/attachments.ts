@@ -4,7 +4,8 @@ import { ID } from "@uptodo/protocol";
 import type { Database } from "../../db.js";
 import type { MediaStore, StoredObject } from "./store.js";
 import { canonicalId } from "../../grants.js";
-import { workspaceWriteLock } from "../../items.js";
+import { withWorkspaceWrite, workspaceWriteLock } from "../../items.js";
+import { itemRead, itemWrite } from "../../d1/item-write.js";
 
 const byteLimit = 50 * 1024 * 1024;
 const mime = z.enum([
@@ -82,8 +83,7 @@ export class Media {
 
   async authorize(workspace: string, input: UploadIntent) {
     const expiresAt = new Date(Date.now() + this.uploadLifetimeMs);
-    const row = await this.db.transaction(async tx => {
-      await tx.query(workspaceWriteLock, [workspace]);
+    const row = await withWorkspaceWrite(this.db, workspace, async tx => {
       const itemId = await canonicalId(tx, workspace, input.itemId);
       const scope = [workspace, itemId, input.grantEpoch];
       const [authorized] = await tx.query(`
@@ -109,20 +109,21 @@ export class Media {
         throw new MediaConflict(409, "The attachment is being removed or has conflicting metadata.");
       }
       if (!current) {
-        const [total] = await tx.query("SELECT count(*)::int AS count FROM cloud_media WHERE workspace=$1 AND item_id=$2 AND epoch=$3", scope);
+        const [total] = await tx.query("SELECT CAST(count(*) AS INTEGER) AS count FROM cloud_media WHERE workspace=$1 AND item_id=$2 AND epoch=$3", scope);
         if (z.number().parse(total?.count) >= 32) throw new MediaConflict(429, "This item already has 32 attachments.");
         const { id, role, mediaType, byteLength, contentHash } = input.attachment;
-        const [created] = await tx.query(`INSERT INTO cloud_media AS m
+        const storageKey = `uptodo/objects/${randomUUID()}`;
+        await itemWrite(tx, `INSERT INTO cloud_media
           (workspace,item_id,epoch,id,role,media_type,byte_length,content_hash,storage_key,issued_until)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${columns}`,
-        [...scope, id, role, mediaType, byteLength, contentHash, `uptodo/objects/${randomUUID()}`, expiresAt]);
-        current = attachment.parse(created);
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [...scope, id, role, mediaType, byteLength, contentHash, storageKey, tx.d1 ? Math.ceil(expiresAt.getTime()/1000) : expiresAt.toISOString()]);
+        current = { ...input.attachment, workspace, itemId, epoch: input.grantEpoch, storageKey, etag: null, state: "staged" };
       }
-      await tx.query(`INSERT INTO cloud_media_occurrences(workspace,request_id,attachment_id,occurrence_id)
+      await itemWrite(tx, `INSERT INTO cloud_media_occurrences(workspace,request_id,attachment_id,occurrence_id)
         VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`, [workspace, input.attachment.id, current.id, input.occurrenceId]);
-      if (current.state === "staged") {
-        await tx.query("UPDATE cloud_media SET issued_until=greatest(issued_until,$3) WHERE workspace=$1 AND id=$2",
-          [workspace, current.id, expiresAt]);
+      if ((old || matched) && current.state === "staged") {
+        await itemWrite(tx, `UPDATE cloud_media SET issued_until=${tx.d1 ? "max" : "greatest"}(issued_until,$3) WHERE workspace=$1 AND id=$2`,
+          [workspace, current.id, tx.d1 ? Math.ceil(expiresAt.getTime()/1000) : expiresAt.toISOString()]);
       }
       return current;
     });
@@ -141,6 +142,15 @@ export class Media {
     const object = await this.store.open(row.storageKey, AbortSignal.timeout(25_000));
     if (!object) return;
     const verified = await verifies(object, row);
+    if (this.db.d1) {
+      const [updated] = await this.db.query(`UPDATE cloud_media AS m SET state=?3,etag=?4
+        WHERE m.workspace=?1 AND m.id=?2 AND m.state='staged'
+          AND EXISTS (SELECT 1 FROM cloud_grants g WHERE g.workspace=m.workspace AND g.item_id=m.item_id AND ${active})
+        RETURNING id`, [workspace, id, verified ? "ready" : "erasing", verified ? object.etag : null]);
+      if (!updated) return;
+      if (!verified) throw new MediaConflict(422, "The uploaded file did not match its size and checksum.");
+      return publicManifest(row);
+    }
     return this.db.transaction(async tx => {
       await tx.query(workspaceWriteLock, [workspace]);
       const [updated] = await tx.query(`UPDATE cloud_media m SET state=$3,etag=$4
@@ -157,19 +167,18 @@ export class Media {
   }
 
   async download(workspace: string, id: string, signal: AbortSignal, preservationId?: string) {
-    const [row] = await this.db.query(`SELECT ${columns} FROM cloud_media m ${grantJoin}
+    const proof = this.db.d1 ? "$3" : "$3::uuid";
+    const readable = `FROM cloud_media m ${grantJoin}
       WHERE m.workspace=$1 AND m.id=$2 AND m.state='ready'
-        AND (($3::uuid IS NULL AND ${active}) OR
-          ($3::uuid IS NOT NULL AND g.state='revoking' AND g.epoch=m.epoch+1 AND g.preservation_id=$3::uuid))`,
+        AND ((${proof} IS NULL AND ${active}) OR
+          (${proof} IS NOT NULL AND g.state='revoking' AND g.epoch=m.epoch+1 AND g.preservation_id=${proof}))`;
+    const [row] = await itemRead(this.db, `SELECT ${columns} ${readable}`,
     [workspace, id, preservationId ?? null]);
     if (!row) return;
     const file = attachment.parse(row);
     const stored = await this.store.open(file.storageKey, signal);
     if (!stored) return;
-    const [permitted] = await this.db.query(`SELECT m.id FROM cloud_media m ${grantJoin}
-      WHERE m.workspace=$1 AND m.id=$2 AND m.state='ready'
-        AND (($3::uuid IS NULL AND ${active}) OR
-          ($3::uuid IS NOT NULL AND g.state='revoking' AND g.epoch=m.epoch+1 AND g.preservation_id=$3::uuid))`,
+    const [permitted] = await itemRead(this.db, `SELECT m.id ${readable}`,
     [workspace, id, preservationId ?? null]);
     if (!permitted || stored.etag !== file.etag || stored.byteLength !== file.byteLength) {
       await stored.body.cancel();
@@ -180,8 +189,13 @@ export class Media {
 
   async reconcile(): Promise<boolean> {
     await this.db.query(`UPDATE cloud_media SET state='erasing',etag=NULL
-      WHERE state='staged' AND issued_until<now()-interval '1 day'`);
-    const [raw] = await this.db.query(`WITH candidate AS (
+      WHERE state='staged' AND issued_until<${this.db.d1 ? "unixepoch()-86400" : "now()-interval '1 day'"}`);
+    const [raw] = await this.db.query(this.db.d1 ? `
+      UPDATE cloud_media SET next_check_at=unixepoch()+60 WHERE rowid=(
+        SELECT m.rowid FROM cloud_media m LEFT ${grantJoin}
+        WHERE m.next_check_at<=unixepoch() AND ((m.state='staged' AND ${active}) OR
+          (m.state='erasing' AND m.issued_until<=unixepoch())) ORDER BY m.next_check_at,m.id LIMIT 1
+      ) RETURNING ${columns.replaceAll("m.", "")}` : `WITH candidate AS (
       SELECT m.workspace,m.id FROM cloud_media m LEFT ${grantJoin}
       WHERE m.next_check_at<=now() AND
         ((m.state='staged' AND ${active}) OR (m.state='erasing' AND m.issued_until<=now()))
@@ -193,7 +207,9 @@ export class Media {
     const row = attachment.parse(raw);
     if (row.state === "erasing") {
       await this.store.remove(row.storageKey);
-      await this.db.query("DELETE FROM cloud_media WHERE workspace=$1 AND id=$2 AND state='erasing'", [row.workspace, row.id]);
+      await this.db.query(this.db.d1
+        ? "DELETE FROM cloud_media WHERE workspace=?1 AND id=?2 AND state='erasing'"
+        : "DELETE FROM cloud_media WHERE workspace=$1 AND id=$2 AND state='erasing'", [row.workspace, row.id]);
     } else {
       try { await this.finalize(row.workspace, row.id); }
       catch (error) { if (!(error instanceof MediaConflict && error.status === 422)) throw error; }
@@ -202,7 +218,7 @@ export class Media {
   }
 
   private async activeAttachment(workspace: string, id: string): Promise<Attachment | undefined> {
-    const [row] = await this.db.query(`SELECT ${columns} FROM cloud_media m ${grantJoin}
+    const [row] = await itemRead(this.db, `SELECT ${columns} FROM cloud_media m ${grantJoin}
       WHERE m.workspace=$1 AND m.id=$2 AND ${active}`, [workspace, id]);
     return row ? attachment.parse(row) : undefined;
   }

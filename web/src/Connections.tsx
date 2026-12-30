@@ -5,14 +5,15 @@ import type { AssistantConnection, Processing, RemoteRepository } from "./storag
 
 export const Access = z.enum(["login", "signup", "enroll", "owner"]);
 
-export function SignInFields({ custom, server, changeServer, workspace, changeWorkspace }: {
+export function SignInFields({ custom, server, changeServer, workspace, changeWorkspace, setupKey }: {
   custom: boolean;
   server: string;
   changeServer(value: string): void;
   workspace: string;
   changeWorkspace(value: string): void;
+  setupKey?: string;
 }) {
-  const [action, setAction] = useState<z.infer<typeof Access>>("login");
+  const [action, setAction] = useState<z.infer<typeof Access>>(setupKey ? "signup" : "login");
   const creating = action === "signup";
   return <div className="connection-fields">
     {custom ? <label>Server address<input type="url" value={server} onChange={event => changeServer(event.target.value)} placeholder="https://your-server.example" required /></label>
@@ -38,7 +39,8 @@ export function SignInFields({ custom, server, changeServer, workspace, changeWo
     </label>
     {creating && <>
       <p>Use 15 to 512 characters. Save your password. This service cannot reset it by email.</p>
-      <label>Registration key (if required)<input name="registrationKey" key={server} type="password" autoComplete="off" maxLength={512} /></label>
+      <label>Registration key (if required)<input name="registrationKey" key={server} type="password" autoComplete="off" maxLength={512}
+        defaultValue={custom && server === location.origin ? setupKey : undefined} /></label>
     </>}
     <p>Sessions last up to eight hours. Reloading the page signs you out. Your local captures stay in this browser unless you import them.</p>
     <p>The server and authorized assistants can read shared content.</p>

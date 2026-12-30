@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Host your own server — UpTodo</title>
-  <meta name="description" content="Set up UpTodo on Cloudflare Workers or Vercel with your own PostgreSQL database and private storage.">
+  <meta name="description" content="Install UpTodo on Cloudflare Workers with D1 and private storage, or use PostgreSQL on Cloudflare or Vercel.">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -56,48 +56,42 @@
       </div>
     </div>
 
-    <section class="guide" id="setup" tabindex="-1">
-      <div><span class="number">01 / BOTH HOSTS</span><h2>Prepare your server</h2></div>
+    <section class="guide" id="cloudflare" tabindex="-1">
+      <div><span class="number">01 / NEW SERVER</span><h2>Cloudflare with D1</h2></div>
       <div>
-        <!-- Server template -->
-        <h3>Terminal setup</h3>
-        <p>Extract the UpTodo server package or use a source copy that includes <code>cloud/script/hosting.ts</code>. The package includes the Fntune job runtime. You do not need a private package token or a Fntune service account.</p>
-        <p>Choose your final HTTPS address, such as <code>https://notes.example.com</code>. Omit the trailing slash and any path. This address is the server origin.</p>
-        <p>Create a PostgreSQL database you control. Get its connection URL with a username, password, database name and <code>sslmode=require</code> or stricter. See <a href="https://neon.com/faqs/find-database-url-neon">Find your Neon connection URL</a>.</p>
-        <p>Use Node.js 22.20 or later in the 22 series and pnpm 10.17. Run these commands in the source directory.</p>
-        <pre><code>pnpm install --frozen-lockfile
-pnpm --filter @uptodo/cloud exec tsx script/hosting.ts</code></pre>
-        <p>Choose <code>cloudflare</code> or <code>vercel</code>. Enter the address and paste the database URL at the hidden prompt. The command saves a private <code>secrets.json</code> file in your home directory. It makes no changes to your server.</p>
-        <p>Back up the file securely. Keep it out of source control. Keep the same capture key when you update the server. Check the target database, back it up, then run the migration command shown in the terminal.</p>
-        <nav class="hosts" aria-label="Continue setup">
-          <a class="button primary" href="#cloudflare">Continue with Cloudflare</a>
-          <a class="button" href="#vercel">Continue with Vercel</a>
-        </nav>
+        <!-- Cloudflare template -->
+        <p>Enable R2 and <a href="https://developers.cloudflare.com/queues/get-started/">Queues</a> in Cloudflare. Choose a new repository and Worker. Keep the default build and deployment commands.</p>
+        <ol>
+          <li>Confirm a new D1 database (<code>DB</code>), two separate private R2 buckets (<code>MEDIA</code> and <code>SETUP</code>) and a queue (<code>RESEARCH</code>). Keep both buckets private.</li>
+          <li>Wait for deployment. The installer creates the tables and generates the keys. It opens <code>/health</code> to start setup. If necessary, open that path on the Worker and check for <code>ok</code>.</li>
+          <li>In Cloudflare, find the R2 bucket connected to <code>SETUP</code>. Download <code>UPTODO-SETUP.txt</code> from that bucket. Keep it private. Use its link or key to <a href="#connect">create your account</a>.</li>
+        </ol>
+        <p class="note">The button creates an empty database. For an existing PostgreSQL server, use the <a href="#setup">terminal instructions</a>. The installer does not transfer data.</p>
       </div>
     </section>
 
-    <section class="guide" id="cloudflare" tabindex="-1">
-      <div><span class="number">02 / OPTION A</span><h2>Cloudflare Workers</h2></div>
+    <section class="guide" id="setup" tabindex="-1">
+      <div><span class="number">02 / POSTGRESQL</span><h2>Terminal setup</h2></div>
       <div>
-        <p>After you <a href="#setup">prepare your server</a>, enable R2 in your Cloudflare account. Keep the bucket private. The Worker uses the bucket directly, without separate storage keys. Cloudflare calls this connection an R2 binding.</p>
-        <!-- Cloudflare template -->
-        <ol>
-          <li>Use the printed Wrangler commands to sign in to your Cloudflare account. Check the Worker name in <code>wrangler.jsonc</code>.</li>
-          <li>Run the printed command to create the private bucket for the <code>MEDIA</code> binding once.</li>
-          <li>Enable <a href="https://developers.cloudflare.com/queues/get-started/">Cloudflare Queues</a>. Create the <code>RESEARCH</code> queue once. The configuration connects the Worker to this queue so that it can send and receive research jobs.</li>
-          <li>Run the printed build and deploy commands. Wrangler reads the private JSON file and uploads the <a href="https://developers.cloudflare.com/workers/configuration/secrets/">Worker secrets</a> with the code.</li>
-          <li>Attach the address you selected. Check the queue consumer and daily schedule. Continue to <a href="#connect">Create your account</a>.</li>
-        </ol>
+        <p>Use this option for Vercel or for Cloudflare with PostgreSQL. For a new Cloudflare server, you can use <a href="#cloudflare">D1</a> instead.</p>
+        <p>Extract the server package. Choose the final HTTPS address, such as <code>https://notes.example.com</code>. Omit the trailing slash and any path. This address is the server origin.</p>
+        <p>Use a PostgreSQL 17 or 18 database you control. Get its connection URL with a username, password, database name and <code>sslmode=require</code> or stricter. See <a href="https://neon.com/faqs/find-database-url-neon">Find your Neon connection URL</a>.</p>
+        <p>For a new installation, use Node.js 22.20 or later in the 22 series and pnpm 10.17. Run these commands from the repository root.</p>
+        <pre><code>pnpm install --frozen-lockfile
+pnpm --filter @uptodo/cloud exec tsx script/hosting.ts</code></pre>
+        <p>Choose <code>cloudflare</code> or <code>vercel</code>. Enter the address and paste the database URL at the hidden prompt. The command saves a private <code>secrets.json</code> file in your home directory.</p>
+        <p>Back up the file securely. For updates, use your original settings and capture key. Back up the database and run the migration command from the terminal.</p>
+        <p>For <a href="#vercel">Vercel</a>, continue below. For Cloudflare, follow the printed Wrangler commands to sign in, create the private media bucket and queue, build and deploy. In the public server package, use <code>--config ../wrangler.postgres.jsonc</code> from the cloud directory. Attach your domain and check the queue and daily schedule. Then <a href="#connect">create your account</a>.</p>
         <details>
           <summary>Optional R2 access for a separate file processor</summary>
-          <p>If you process files outside Cloudflare, set <code>UPTODO_MEDIA_PROVIDER=r2</code> on that process. Set <code>UPTODO_MEDIA_BUCKET</code> to the same bucket name, <code>UPTODO_MEDIA_REGION=auto</code> and <code>UPTODO_MEDIA_S3_ENDPOINT</code> to its HTTPS S3 endpoint.</p>
-          <p>Use <a href="https://developers.cloudflare.com/r2/api/s3/tokens/">R2 credentials</a> with read and write access only to this bucket. Save <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code> as secrets on that process. Keep these values out of the source files.</p>
+          <p>If you process files outside Cloudflare, set <code>UPTODO_MEDIA_PROVIDER=r2</code> on that process. Set <code>UPTODO_MEDIA_BUCKET</code> to the media bucket name, <code>UPTODO_MEDIA_REGION=auto</code> and <code>UPTODO_MEDIA_S3_ENDPOINT</code> to its HTTPS S3 endpoint.</p>
+          <p>Use <a href="https://developers.cloudflare.com/r2/api/s3/tokens/">R2 credentials</a> with read and write access only to the media bucket. Save <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code> as secrets on that process.</p>
         </details>
       </div>
     </section>
 
     <section class="guide" id="vercel" tabindex="-1">
-      <div><span class="number">02 / OPTION B</span><h2>Vercel</h2></div>
+      <div><span class="number">03 / POSTGRESQL</span><h2>Vercel</h2></div>
       <div>
         <p>First <a href="#setup">prepare your server</a> and select <code>vercel</code> in the terminal.</p>
         <ol>
@@ -113,9 +107,10 @@ pnpm --filter @uptodo/cloud exec tsx script/hosting.ts</code></pre>
     </section>
 
     <section class="guide" id="connect">
-      <div><span class="number">03 / BOTH HOSTS</span><h2>Create your account</h2></div>
+      <div><span class="number">04 / BOTH HOSTS</span><h2>Create your account</h2></div>
       <div>
-        <p>Open <code>/health</code> on your server. Check that the status is <code>ok</code>. Use <code>UPTODO_REGISTRATION_KEY</code> from the private file as your registration key.</p>
+        <p>Open <code>/health</code> on your server. Check that the status is <code>ok</code>. For PostgreSQL, use <code>UPTODO_REGISTRATION_KEY</code> from your private settings file.</p>
+        <p>For D1, the link and key in <code>UPTODO-SETUP.txt</code> work once and expire after 24 hours. Open <code>/health</code> to replace an expired or missing file before signup. If setup stopped during file creation, try again after one minute. After signup, the Worker closes registration and deletes the file. Delete your copy.</p>
         <h3>Mac, iPhone or iPad</h3>
         <p>Create the account on your first Apple device. UpTodo uses your recovery code to identify the workspace. The app cannot use a random ID from the browser.</p>
         <ol>
@@ -124,8 +119,8 @@ pnpm --filter @uptodo/cloud exec tsx script/hosting.ts</code></pre>
           <li>On a second Apple device, enter the original recovery code under <strong>Settings → Recovery &amp; another device</strong> before you sign in. Keep the recovery code out of the browser.</li>
         </ol>
         <h3>Web only</h3>
-        <p>Open <code>/app</code> on your server. Choose <strong>Data &amp; connections → Your own server → Create account</strong>. Enter the server address and registration key. Choose <strong>Generate a new workspace ID</strong> to start with an empty workspace. Save your username, password and workspace ID.</p>
-        <p class="note">Anyone with the registration key can create an account. Give invited users only this key. Keep the database URL, capture key and maintenance secret private.</p>
+        <p>For D1, open the link in the private setup file. Check the server address. For PostgreSQL, open <code>/app</code> and choose <strong>Data &amp; connections → Your own server → Create account</strong>. Enter the address and registration key. Choose <strong>Generate a new workspace ID</strong> to start with an empty workspace. Enter your username and password. Select <strong>Connect workspace</strong>. Save your username, password and workspace ID.</p>
+        <p class="note">Keep the D1 setup link and key private. Anyone with either one can create the first account.</p>
       </div>
     </section>
   </main>

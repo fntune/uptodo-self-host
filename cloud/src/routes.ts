@@ -9,6 +9,8 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { CloudLinkCapture, SharedCommand, maximumRequestBytes } from "@uptodo/protocol";
 import type { EmbeddingProfile } from "./semantic/provider.js";
 import type { Database } from "./db.js";
+import { ensureSetup } from "./d1/setup.js";
+import { upgradeD1Workspace } from "./d1/workspace.js";
 import { enrichmentRouter } from "./enrichment/routes.js";
 import { automationRouter } from "./automation/routes.js";
 import { Auth, page, rateLimiter, scopes } from "./auth.js";
@@ -28,7 +30,7 @@ export interface Config {
   registrationKey?: string;
   research?: Research;
   transcription?: string;
-  cronSecret: string;
+  cronSecret?: string;
   webOrigins?: string[];
   trustProxy?: number;
   cloudflareIngress?: boolean;
@@ -58,7 +60,11 @@ export function createApp(db: Database, config: Config, app = express()) {
   app.use(express.json({ limit: maximumRequestBytes }), express.urlencoded({ extended: false, limit: "8kb" }));
   const auth = new Auth(db, config.origin, config.passwordHash, config.registrationKey);
   app.get("/connect", (_req, res) => res.send(page("UpTodo Cloud", `<p>Your selected knowledge, available wherever you work.</p><p>Connect your native app in <strong>Settings → Web &amp; MCP access</strong>, then use this address in an MCP client:</p><p><code>${config.origin}/mcp</code></p><p>OAuth permissions cover reading selected items and, when approved, capturing and editing. Screen history stays private. Search, fetch, capture, task triage, relationships, resources and planning prompts are available.</p>`)));
-  app.get("/health", async (_req, res) => { await db.query("SELECT 1"); res.json({ status: "ok", service: "uptodo-cloud", protocol: 1 }); });
+  app.get("/health", async (_req, res) => {
+    if (db.d1) await ensureSetup(db, config.origin);
+    else await db.query("SELECT 1");
+    res.json({ status: "ok", service: "uptodo-cloud", protocol: 1 });
+  });
   const limit = rateLimiter(db, config.cloudflareIngress);
   app.use("/register", limit(20, { seconds: 3600, max: 20 }));
   app.use("/authorize", limit(20, { seconds: 900, max: 100 }));
@@ -94,8 +100,9 @@ export function createApp(db: Database, config: Config, app = express()) {
   app.get("/mcp", (_req, res) => res.status(405).set("Allow", "POST").json({ error: "Use Streamable HTTP POST. This server does not need a persistent session." }));
   app.delete("/mcp", (_req, res) => res.sendStatus(204));
   app.get("/api/capabilities", async (_req, res) => {
+    if (db.d1) await ensureSetup(db, config.origin);
     const semanticSearch = await semantic?.available().catch(() => false) ?? false;
-    res.json({ authMode: config.passwordHash ? "owner" : "accounts", registrationKeyRequired: !!config.registrationKey, research: !!config.research, attachments: !!media, protocol: captureV2Key ? 2 : 1, sharedCommands: !!captureV2Key, workspaceProtocol: !!captureV2Key, captureReplay: !!captureV2Key, semanticSearch });
+    res.json({ authMode: config.passwordHash ? "owner" : "accounts", registrationKeyRequired: !!db.d1 || !!config.registrationKey, research: !!config.research, attachments: !!media, protocol: captureV2Key ? 2 : 1, sharedCommands: !!captureV2Key, workspaceProtocol: !!captureV2Key, captureReplay: !!captureV2Key, semanticSearch });
   });
   app.post("/api/sharing-state", auth.device, async (req, res) => {
     const { itemIds } = z.object({ itemIds: z.array(ID).min(1).max(100) }).strict().parse(req.body);
@@ -164,7 +171,7 @@ export function createApp(db: Database, config: Config, app = express()) {
         return;
       }
       const workspace = ID.parse(res.locals.workspace);
-      const adopted = await db.transaction(async tx => {
+      const adopted = db.d1 ? await upgradeD1Workspace(db, workspace, captureV2Key) : await db.transaction(async tx => {
         await tx.query(workspaceWriteLock, [workspace]);
         return upgradeWorkspace(tx, workspace, captureV2Key);
       });
@@ -219,10 +226,13 @@ export function createApp(db: Database, config: Config, app = express()) {
   });
   app.delete("/api/device", auth.device, async (req, res) => {
     const { hash } = await import("./auth.js");
-    await db.query("DELETE FROM oauth_state WHERE key=$1", [`device:${hash(req.headers.authorization!.slice(7))}`]); res.sendStatus(204);
+    await db.query(db.d1 ? "DELETE FROM oauth_state WHERE key=?" : "DELETE FROM oauth_state WHERE key=$1",
+      [`device:${hash(req.headers.authorization!.slice(7))}`]);
+    res.sendStatus(204);
   });
-  app.get("/api/maintenance", async (req, res) => {
-    if (req.headers.authorization !== `Bearer ${config.cronSecret}`) { res.sendStatus(401); return; }
+  const cronSecret = config.cronSecret;
+  if (cronSecret && !db.d1) app.get("/api/maintenance", async (req, res) => {
+    if (req.headers.authorization !== `Bearer ${cronSecret}`) { res.sendStatus(401); return; }
     await maintain(db, config.research, media);
     res.json({ cleaned: true });
   });
@@ -241,11 +251,13 @@ export function createApp(db: Database, config: Config, app = express()) {
 }
 
 export async function maintain(db: Database, research?: Research, store?: ReturnType<typeof configuredMedia>) {
+  const now = db.d1 ? "unixepoch()" : "now()";
+  const retention = db.d1 ? "2592000" : "interval '30 days'";
   await db.batch([
-    { text: "DELETE FROM oauth_state WHERE expires<now()" },
-    { text: "DELETE FROM rate_limits WHERE expires<now()" },
-    { text: "DELETE FROM cloud_connections WHERE expires<=now()" },
-    { text: "DELETE FROM audit WHERE created_at<now()-interval '30 days'" },
+    { text: `DELETE FROM oauth_state WHERE expires<${now}` },
+    { text: `DELETE FROM rate_limits WHERE expires<${now}` },
+    { text: `DELETE FROM cloud_connections WHERE expires<=${now}` },
+    { text: `DELETE FROM audit WHERE created_at<${now}-${retention}` },
   ]);
   await research?.recover();
   if (store) {

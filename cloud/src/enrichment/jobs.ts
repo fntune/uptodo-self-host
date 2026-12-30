@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { ID } from "@uptodo/protocol";
 import type { Database } from "../db.js";
+import { itemRead } from "../d1/item-write.js";
 import type { Retrieval, SourceEvidence } from "./model.js";
 import { workspaceWriteLock } from "../items.js";
 
@@ -25,6 +26,10 @@ export const activeGrant = `
     AND g.epoch=j.epoch AND g.state='active'
 `;
 
+const d1Lease = `SELECT j.id FROM cloud_enrichment_jobs j ${activeGrant}
+  WHERE j.id=?1 AND j.workspace=?2 AND j.state='running' AND j.lease_token=?3
+    AND j.lease_until>unixepoch()`;
+
 const jobStatus = z.object({
   state: z.enum(["queued", "running", "retryable", "complete", "unavailable"]),
   attempt: z.number().int().nonnegative(),
@@ -41,6 +46,27 @@ export class EnrichmentJobs {
   constructor(private readonly db: Database) {}
 
   async claim(): Promise<LeasedJob | undefined> {
+    if (this.db.d1) {
+      const [, claimed] = await this.db.batch([
+        {
+          text: `UPDATE cloud_enrichment_jobs SET state='unavailable',reason='unreachable',
+            lease_token=NULL,lease_until=NULL,updated_at=unixepoch()
+            WHERE state='running' AND lease_until<=unixepoch() AND attempt>=?1`,
+          params: [maxAttempts],
+        },
+        {
+          text: `UPDATE cloud_enrichment_jobs SET state='running',attempt=attempt+1,
+              lease_token=?1,lease_until=unixepoch()+?2,updated_at=unixepoch()
+            WHERE id=(SELECT j.id FROM cloud_enrichment_jobs j ${activeGrant}
+              WHERE (j.state IN ('queued','retryable') AND j.available_at<=unixepoch())
+                 OR (j.state='running' AND j.lease_until<=unixepoch() AND j.attempt<?3)
+              ORDER BY j.available_at,j.id LIMIT 1)
+            RETURNING id,workspace,item_id AS itemId,epoch,source_url AS sourceUrl,lease_token AS token,attempt`,
+          params: [randomUUID(), leaseSeconds, maxAttempts],
+        },
+      ]);
+      return claimed[0] ? lease.parse(claimed[0]) : undefined;
+    }
     const [, claimed] = await this.db.batch([
       {
         text: `UPDATE cloud_enrichment_jobs
@@ -68,7 +94,7 @@ export class EnrichmentJobs {
   }
 
   async authorized(job: LeasedJob): Promise<boolean> {
-    const rows = await this.db.query(`SELECT j.id FROM cloud_enrichment_jobs j ${activeGrant}
+    const rows = await this.db.query(this.db.d1 ? d1Lease : `SELECT j.id FROM cloud_enrichment_jobs j ${activeGrant}
       WHERE j.id=$1::uuid AND j.workspace=$2 AND j.state='running' AND j.lease_token=$3::uuid
         AND j.lease_until>now()`, [job.id, job.workspace, job.token]);
     return rows.length === 1;
@@ -86,13 +112,27 @@ export class EnrichmentJobs {
   }
 
   async status(workspace: string, itemId: string) {
-    const [row] = await this.db.query(`SELECT j.state,j.attempt,j.available_at AS "availableAt",
+    const [row] = await itemRead(this.db, `SELECT j.state,j.attempt,j.available_at AS "availableAt",
       j.evidence_id AS "evidenceId",j.reason FROM cloud_enrichment_jobs j ${activeGrant}
       WHERE j.workspace=$1 AND j.item_id=$2`, [workspace, itemId]);
-    return row ? jobStatus.parse(row) : undefined;
+    if (!row) return;
+    return jobStatus.parse(this.db.d1 ? { ...row, availableAt: z.number().parse(row.availableAt) * 1000 } : row);
   }
 
   async requeue(workspace: string, itemId: string): Promise<boolean> {
+    if (this.db.d1) {
+      const changed = await this.db.query(`INSERT INTO cloud_enrichment_jobs(workspace,item_id,epoch,source_url)
+        SELECT i.workspace,i.id,g.epoch,i.fields->>'url'
+        FROM cloud_items i JOIN cloud_grants g ON g.workspace=i.workspace AND g.item_id=i.id AND g.state='active'
+        WHERE i.workspace=?1 AND i.id=?2 AND NOT i.deleted AND i.kind='resource'
+          AND (i.fields->>'url' LIKE 'https://%' OR i.fields->>'url' LIKE 'http://%')
+        ON CONFLICT (workspace,item_id,epoch,source_url) DO UPDATE SET
+          state='queued',attempt=0,available_at=unixepoch(),reason=NULL,updated_at=unixepoch()
+        WHERE cloud_enrichment_jobs.state IN ('complete','unavailable')
+          OR (cloud_enrichment_jobs.state='retryable' AND cloud_enrichment_jobs.available_at<=unixepoch())
+        RETURNING id`, [workspace, itemId]);
+      return changed.length === 1;
+    }
     const [, changed] = await this.db.batch([
       { text: workspaceWriteLock, params: [workspace] },
       {
@@ -112,6 +152,12 @@ export class EnrichmentJobs {
   }
 
   private async retryLater(job: LeasedJob, reason: string, delaySeconds: number): Promise<boolean> {
+    if (this.db.d1) {
+      const changed = await this.db.query(`UPDATE cloud_enrichment_jobs SET state='retryable',reason=?4,
+        available_at=unixepoch()+?5,lease_token=NULL,lease_until=NULL,updated_at=unixepoch()
+        WHERE id=(${d1Lease}) RETURNING id`, [job.id, job.workspace, job.token, reason, Math.ceil(delaySeconds)]);
+      return changed.length === 1;
+    }
     const [, changed] = await this.db.batch([
       { text: workspaceWriteLock, params: [job.workspace] },
       {
@@ -137,6 +183,28 @@ export class EnrichmentJobs {
     const outcome = evidence.coverage.kind === "unavailable"
       ? { state: "unavailable", reason: evidence.coverage.reason }
       : { state: "complete", reason: null };
+    if (this.db.d1) {
+      // Only the current lease can publish a content ID. Store its matching
+      // evidence in the same batch so readers never observe an incomplete result.
+      const [changed] = await this.db.batch([
+        {
+          text: `UPDATE cloud_enrichment_jobs SET state=?4,reason=?5,evidence_id=?6,
+            lease_token=NULL,lease_until=NULL,updated_at=unixepoch()
+            WHERE id=(${d1Lease}) RETURNING id`,
+          params: [job.id, job.workspace, job.token, outcome.state, outcome.reason, evidenceId],
+        },
+        {
+          text: `INSERT INTO cloud_evidence(workspace,item_id,epoch,source_url,id,adapter,fingerprint,body,metadata,coverage)
+            SELECT j.workspace,j.item_id,j.epoch,j.source_url,j.evidence_id,?4,?5,?6,?7,?8
+            FROM cloud_enrichment_jobs j ${activeGrant}
+            WHERE j.id=?1 AND j.workspace=?2 AND j.evidence_id=?3 AND j.state IN ('complete','unavailable')
+            ON CONFLICT(workspace,id) DO NOTHING`,
+          params: [job.id, job.workspace, evidenceId, evidence.adapter, fingerprint, evidence.body,
+            JSON.stringify(evidence.metadata), JSON.stringify(evidence.coverage)],
+        },
+      ]);
+      return changed.length === 1;
+    }
     const [, changed] = await this.db.batch([
       { text: workspaceWriteLock, params: [job.workspace] },
       {

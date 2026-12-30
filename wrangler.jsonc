@@ -1,6 +1,6 @@
 {
   "name": "uptodo-self-host",
-  "main": "cloud/worker/index.ts",
+  "main": "cloud/worker/d1.ts",
   "compatibility_date": "2026-06-01",
   "compatibility_flags": [
     "nodejs_compat"
@@ -10,6 +10,10 @@
     {
       "binding": "MEDIA",
       "bucket_name": "uptodo-media-self-host"
+    },
+    {
+      "binding": "SETUP",
+      "bucket_name": "uptodo-setup-self-host"
     }
   ],
   "assets": {
@@ -49,65 +53,14 @@
       "0 2 * * *"
     ]
   },
-  "vars": {
-    "UPTODO_AUTH_MODE": "accounts",
-    "TRUST_PROXY": "1"
-  },
-  "env": {
-    "staging": {
-      "name": "uptodo-staging",
-      "workers_dev": true,
-      "preview_urls": false,
-      "r2_buckets": [
-        {
-          "binding": "MEDIA",
-          "bucket_name": "uptodo-media-check"
-        }
-      ],
-      "triggers": {
-        "crons": []
-      },
-      "queues": {
-        "producers": [
-          {
-            "binding": "RESEARCH",
-            "queue": "uptodo-research-staging"
-          }
-        ],
-        "consumers": [
-          {
-            "queue": "uptodo-research-staging",
-            "max_batch_size": 1,
-            "max_retries": 5,
-            "retry_delay": 130
-          }
-        ]
-      },
-      "vars": {
-        "UPTODO_AUTH_MODE": "accounts",
-        "UPTODO_STAGING": "1",
-        "TRUST_PROXY": "1"
-      },
-      "secrets": {
-        "required": [
-          "DATABASE_URL",
-          "UPTODO_ORIGIN",
-          "UPTODO_REGISTRATION_KEY",
-          "UPTODO_CAPTURE_V2_KEY",
-          "CRON_SECRET"
-        ]
-      }
-    }
-  },
   "workers_dev": true,
   "preview_urls": false,
-  "secrets": {
-    "required": [
-      "DATABASE_URL",
-      "UPTODO_ORIGIN",
-      "UPTODO_REGISTRATION_KEY",
-      "UPTODO_CAPTURE_V2_KEY",
-      "CRON_SECRET"
-    ]
-  }
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "uptodo-self-host",
+      "database_id": "00000000-0000-4000-8000-000000000001",
+      "migrations_dir": "cloud/d1"
+    }
+  ]
 }

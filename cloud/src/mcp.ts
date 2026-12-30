@@ -30,7 +30,8 @@ export function mcp(db: Database, auth: AuthInfo, captureKey?: string, semantic?
     if (projectId) throw new Error("Project access permits research only. Open UpTodo to edit this project.");
   }
   async function audit(operation: string, id?: string): Promise<void> {
-    await db.query("INSERT INTO audit(client_id,workspace,operation,item_id) VALUES($1,$2,$3,$4)", [auth.clientId, workspace, operation, id ?? null]);
+    const params = db.d1 ? "?,?,?,?" : "$1,$2,$3,$4";
+    await db.query(`INSERT INTO audit(client_id,workspace,operation,item_id) VALUES(${params})`, [auth.clientId, workspace, operation, id ?? null]);
   }
   if (research && connectionId) researchTools(server, research, { workspace, projectId, connectionId }, requireScope, link);
 

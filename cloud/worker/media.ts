@@ -19,7 +19,7 @@ export class WorkerMedia implements MediaStore {
     const token = secret();
     const seconds = Math.floor((expiresAt.getTime() - Date.now()) / 1000);
     if (seconds <= 0) throw new Error("Upload authorization expired");
-    await new State(this.db).put("upload:" + hash(token), { storageKey: object.storageKey }, seconds);
+    await new State(this.db).put("upload:" + hash(token), permitted.parse(object), seconds);
     return {
       url: this.origin + uploadPath,
       headers: {
@@ -34,7 +34,12 @@ export class WorkerMedia implements MediaStore {
     const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get("Authorization") ?? "")?.[1];
     if (!token) return reply(401);
     // Consume a single-use grant and recheck the current sharing state in one statement.
-    const [row] = await this.db.query(`
+    const [row] = await this.db.query(this.db.d1 ? `
+      DELETE FROM oauth_state WHERE key=?1 AND expires>unixepoch() AND EXISTS (
+        SELECT 1 FROM cloud_media m JOIN cloud_grants g ON g.workspace=m.workspace AND g.item_id=m.item_id
+        WHERE m.storage_key=oauth_state.value->>'storageKey' AND m.state='staged' AND m.issued_until>unixepoch()
+          AND g.epoch=m.epoch AND g.state='active'
+      ) RETURNING value->>'storageKey' AS storageKey,value->>'byteLength' AS byteLength,value->>'mediaType' AS mediaType` : `
       DELETE FROM oauth_state s USING cloud_media m, cloud_grants g
       WHERE s.key=$1 AND s.expires>now() AND s.value->>'storageKey'=m.storage_key
         AND m.state='staged' AND m.issued_until>now()

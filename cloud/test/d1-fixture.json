@@ -1,0 +1,6 @@
+{
+  "name": "uptodo-local-d1",
+  "compatibility_date": "2026-06-01",
+  "d1_databases": [{ "binding": "DB", "database_name": "uptodo-test", "database_id": "00000000-0000-4000-8000-000000000001" }],
+  "r2_buckets": [{ "binding": "SETUP", "bucket_name": "uptodo-setup-test" },{ "binding": "MEDIA", "bucket_name": "uptodo-media-test" }]
+}

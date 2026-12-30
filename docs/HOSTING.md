@@ -6,9 +6,13 @@ Self-hosting has no UpTodo license fee. Your hosting, database, storage and AI p
 
 ## Install from the Cloudflare dashboard
 
-Open the [public server template](https://github.com/fntune/uptodo-self-host). Run its `schema.sql` once on a new PostgreSQL database. Generate three different keys as described in the template. Enable R2 and Queues. Click **Deploy to Cloudflare** and select a new repository, Worker, bucket and queue. Enter your database URL, public HTTPS address and three private keys as Worker secrets. Confirm the build, then [check access](#check-access). The PostgreSQL database remains in your own account.
+Select **Deploy to Cloudflare** in the [hosting guide](https://uptodo.ai/hosting) or the [public server template](https://github.com/fntune/uptodo-self-host). Enable R2 and Queues in your account. Choose a new repository, Worker, D1 database, queue and two private buckets. Keep both buckets private. Use the suggested commands. The deployment applies D1 migrations, sets the public Worker address and generates a capture key. Upgrades preserve that key. Only Cloudflare's schedule can run maintenance.
 
-## Install the server from a terminal
+Open the private R2 bucket bound to `SETUP`. Download `UPTODO-SETUP.txt`. For web use, open its link and create your account. For an Apple workspace, create the account on your first device with the registration key from the file. Both options use the same invitation. It expires in 24 hours. Before initial registration, open `/health` to create a missing file or replace an expired one. If an upload stopped, wait one minute and open that path again. After registration, the server rejects reuse and removes the file.
+
+Keep the Worker name, account subdomain, D1 database, private media bucket and capture key together. Deploy the same repository again to apply later migrations. The D1 template supports one account and does not import existing PostgreSQL servers. It supports keyword and phrase search. Optional vector search, external import and spending jobs still require the PostgreSQL deployment. Check [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) before moving large notes. D1 limits a row to 2,000,000 bytes. Store files in R2.
+
+## Install the PostgreSQL server from a terminal
 
 1. Extract the server source package. Open the directory that contains `pnpm-workspace.yaml`. Use Node.js 22.20 or later in the 22 series and pnpm 10.17.
 2. Create a PostgreSQL 17 or 18 database in your own account. Keep its [connection URL](https://neon.com/faqs/find-database-url-neon) private. Use a URL with a database name, username, password and `sslmode=require` or stricter. Use a pooled endpoint for application traffic when possible. Select the final HTTPS address of your server.
@@ -24,7 +28,7 @@ pnpm --filter @uptodo/cloud exec tsx script/hosting.ts
 
 | Provider | What to configure |
 | --- | --- |
-| Cloudflare | The file `wrangler.jsonc` describes the Worker, static files, queue and schedule. Create the [queue](https://developers.cloudflare.com/queues/get-started/) named in the printed command. Use the printed commands to build and deploy the Worker with its private settings. Attach your HTTPS address. Create the private bucket named in the configuration. The Worker uses it directly through the `MEDIA` binding. The built-in uploader needs no separate R2 credentials. |
+| Cloudflare | The file `wrangler.postgres.jsonc` describes the Worker, static files, queue and schedule. Create the [queue](https://developers.cloudflare.com/queues/get-started/) named in the printed command. Use the printed commands to build and deploy the Worker with its private settings. Attach your HTTPS address. Create the private bucket named in the configuration. The Worker uses it directly through the `MEDIA` binding. The built-in uploader needs no separate R2 credentials. |
 | Vercel | Import your copy at the repository root. Set each private value as a production environment variable. The file `vercel.json` configures the API, [queue consumer](https://vercel.com/docs/queues/quickstart) and [daily schedule](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing). Use a private Blob store for attachments. |
 
 Keep production credentials out of preview environments. Do not use the UpTodo production account for self-hosting. To test the build before deployment, run these commands.
@@ -39,7 +43,7 @@ The last command builds a Cloudflare package without deploying it. The public si
 
 ## Test a Cloudflare deployment
 
-Use a separate database, Worker, queue and set of keys. This is a staging environment. The configuration in `wrangler.jsonc` reserves `uptodo-staging.<your-subdomain>.workers.dev` for this test. It disables scheduled maintenance and preview URLs. The Worker requires an invitation and binds the separate private bucket `uptodo-media-check`. It rejects extra browser origins, external media providers and external AI providers.
+Use a separate database, Worker, queue and set of keys. This is a staging environment. The configuration in `wrangler.postgres.jsonc` reserves `uptodo-staging.<your-subdomain>.workers.dev` for this test. It disables scheduled maintenance and preview URLs. The Worker requires an invitation and binds the separate private bucket `uptodo-media-check`. It rejects extra browser origins, external media providers and external AI providers.
 
 1. Create an empty PostgreSQL database. Run the setup tool with Cloudflare and the exact HTTPS test address. Use only the new database URL. The tool prints commands for the test queue, `uptodo-research-staging`, and selects the test Worker with `--env staging`. Keep the normal deployment and its keys separate.
 2. Run the printed migration and deployment commands. For a Neon database, you can add `--var DATABASE_DRIVER:neon` to each Wrangler deployment command. This sends individual queries over HTTP. Transactions that need several dependent queries still use a PostgreSQL connection. Check the queue name in the deployment output. Verify that `/api/capabilities` requires a registration key.
@@ -56,7 +60,7 @@ The second command tests attachments through the deployed API. It creates two so
 
 ## Customize the Cloudflare button
 
-The hosting page links to the public server template by default. To use your own compatible template, set `UPTODO_CLOUDFLARE_TEMPLATE_URL` to the public GitHub or GitLab repository URL before building the site. An empty value hides the button. The [Cloudflare installer](https://developers.cloudflare.com/workers/platform/deploy-buttons/) reads the Worker bindings, build commands and five empty fields in `.dev.vars.example`. Leave credentials out of the repository.
+The hosting page links to the public server template by default. To use your own compatible template, set `UPTODO_CLOUDFLARE_TEMPLATE_URL` to the public GitHub or GitLab repository URL before building the site. An empty value hides the button. The [Cloudflare installer](https://developers.cloudflare.com/workers/platform/deploy-buttons/) uses the D1 bindings and the commands in the public repository. Do not add local environment examples to the root of that template. They add manual fields to the installer.
 
 The server stores request counts in PostgreSQL so that all instances apply the same limits. This is distributed rate limiting. Each sign-in and authorization route permits 20 requests per minute per client address. Registration also permits 20 per hour. Authorization permits 100 per 15 minutes. Token exchange and revocation each permit 50 per 15 minutes. Only the Worker uses the client address that Cloudflare provides.
 

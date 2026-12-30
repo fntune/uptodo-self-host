@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": { "types": ["node", "@cloudflare/workers-types/latest"] },
-  "include": ["index.ts"]
+  "include": ["index.ts", "d1.ts"]
 }

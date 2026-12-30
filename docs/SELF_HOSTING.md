@@ -1,8 +1,8 @@
 # Run your own UpTodo server
 
-The server runs with Node 22 (22.20 or later) and PostgreSQL 17+. Vercel and Neon are optional adapters. The same server provides the web app, REST publication API, OAuth and Streamable HTTP MCP.
+For a new Cloudflare installation, follow the [hosting guide](HOSTING.md). The template creates a D1 database and generates the keys. Download `UPTODO-SETUP.txt` from the private R2 bucket connected to `SETUP`. Use the link or registration key to create the first account. Never make the bucket public.
 
-Use the [Cloudflare and Vercel guide](HOSTING.md) for a new deployment with individual accounts. The Docker setup below keeps the older single-owner mode.
+The instructions below apply to PostgreSQL. Keep existing servers on PostgreSQL. The D1 installer does not transfer existing data. Vercel and Docker also use PostgreSQL. The Node server requires Node.js 22.20 or later in the 22 series and PostgreSQL 17 or later. The Docker setup keeps the older single-owner mode.
 
 ## Docker Compose
 
@@ -55,7 +55,7 @@ Load the environment through your process manager or an owner-readable env file.
 
 ## Enrichment worker and attachments
 
-The API and worker must have the same model and endpoint settings. Approve the providers in **Data & connections → External AI processing** for each workspace. A provider change pauses external AI until you approve the new list. For a private Cloudflare bucket use `UPTODO_MEDIA_PROVIDER=r2` and region `auto`. See [bucket setup](../web/public/hosting.html#cloudflare).
+The API and worker must have the same model and endpoint settings. Approve the providers in **Data & connections → External AI processing** for each workspace. A provider change pauses external AI until you approve the new list. For a private Cloudflare bucket use `UPTODO_MEDIA_PROVIDER=r2` and region `auto`. See [bucket setup](../web/public/hosting.html#setup).
 
 Apply the current migration before enabling capture v2 or running the worker. An existing Compose volume runs the initialization SQL only when first created. On an existing Compose deployment, rebuild and start the `app` service, then run the migration inside its container. The container has the database connection string and can reach the `db` service.
 

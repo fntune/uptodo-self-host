@@ -1,6 +1,8 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Connection, Database } from "./db.js";
+import * as d1 from "./d1/accounts.js";
+import { checkSetup, claimSetup } from "./d1/setup.js";
 import { ID } from "./items.js";
 
 export const Credentials = z.object({
@@ -39,7 +41,7 @@ export class EnrollmentConflict extends Error {}
 async function enroll(tx: Connection, accountId: string, workspace: string): Promise<Membership> {
   const membershipId = randomUUID();
   const [created] = await tx.query(`
-    INSERT INTO cloud_memberships(id,workspace,account_id) VALUES($1,$2,$3)
+    INSERT INTO cloud_memberships(id,workspace,account_id) VALUES(${tx.d1 ? "?1,?2,?3" : "$1,$2,$3"})
     ON CONFLICT(workspace) DO NOTHING RETURNING id
   `, [membershipId, workspace, accountId]);
   if (!created) throw new EnrollmentConflict("Workspace unavailable");
@@ -48,7 +50,9 @@ async function enroll(tx: Connection, accountId: string, workspace: string): Pro
 
 export class Accounts {
   constructor(private readonly db: Database, private readonly ownerHash: string | undefined,
-    private readonly registrationKey?: string) {}
+    private readonly registrationKey?: string) {
+    if (db.d1 && ownerHash !== undefined) throw new Error("D1 requires account authentication.");
+  }
 
   async signIn({ username, workspace, password, action, registrationKey }: z.infer<typeof SignIn>, purpose: "session" | "consent" = "session"): Promise<Membership | undefined> {
     if (this.ownerHash !== undefined) {
@@ -58,19 +62,29 @@ export class Accounts {
     }
     if (!username || password.length < 15) return;
     if (action === "signup") {
-      if (this.registrationKey !== undefined && (!registrationKey || !matchesKey(registrationKey, this.registrationKey))) return;
+      if (this.db.d1) {
+        if (!registrationKey || !await checkSetup(this.db, registrationKey)) return;
+      } else if (this.registrationKey !== undefined && (!registrationKey || !matchesKey(registrationKey, this.registrationKey))) return;
       const id = randomUUID(), salt = randomBytes(16).toString("hex");
       const digest = await derive(password, salt);
+      const passwordHash = `scrypt:16384:8:5:${salt}:${digest.toString("hex")}`;
+      if (this.db.d1 && registrationKey) {
+        const membershipId = randomUUID();
+        const created = await claimSetup(this.db, {
+          accountId: id, username, passwordHash, membershipId, workspace, key: registrationKey,
+        });
+        return created ? { workspace, membershipId } : undefined;
+      }
       return this.db.transaction(async tx => {
         const [created] = await tx.query(`
           INSERT INTO cloud_accounts(id,username,password_hash) VALUES($1,$2,$3)
           ON CONFLICT(username) DO NOTHING RETURNING id
-        `, [id, username, `scrypt:16384:8:5:${salt}:${digest.toString("hex")}`]);
+        `, [id, username, passwordHash]);
         if (!created) throw new EnrollmentConflict("Username unavailable");
         return enroll(tx, id, workspace);
       });
     }
-    const [row] = await this.db.query("SELECT id,password_hash FROM cloud_accounts WHERE username=$1", [username]);
+    const [row] = await this.db.query(`SELECT id,password_hash FROM cloud_accounts WHERE username=${this.db.d1 ? "?1" : "$1"}`, [username]);
     const account = row ? Account.parse(row) : undefined;
     const [, , , , salt, expected] = account?.password_hash.split(":") ?? [];
     const digest = await derive(password, salt ?? randomBytes(16).toString("hex"));
@@ -80,12 +94,17 @@ export class Accounts {
   }
 
   private async member(workspace: string, accountId: string | null): Promise<Membership | undefined> {
-    const [member] = await this.db.query(
-      "SELECT id FROM cloud_memberships WHERE account_id IS NOT DISTINCT FROM $1 AND workspace=$2 AND revoked_at IS NULL", [accountId, workspace]);
+    const [member] = await this.db.query(this.db.d1
+      ? "SELECT id FROM cloud_memberships WHERE account_id=?1 AND workspace=?2 AND revoked_at IS NULL"
+      : "SELECT id FROM cloud_memberships WHERE account_id IS NOT DISTINCT FROM $1 AND workspace=$2 AND revoked_at IS NULL", [accountId, workspace]);
     return member ? { membershipId: Member.parse(member).id, workspace } : undefined;
   }
 
   async session(digest: string): Promise<z.infer<typeof Session> | undefined> {
+    if (this.db.d1) {
+      const row = await d1.session(this.db, digest);
+      return row ? Session.parse(row) : undefined;
+    }
     // Only legacy owner sessions predate membership IDs.
     const [row] = await this.db.query(`
       SELECT m.workspace,m.id AS "membershipId",s.key=$1 AS "nativeDevice"
@@ -111,6 +130,7 @@ const activeConnection = `
 
 export async function connectionActive(db: Connection, connectionId: string, workspace: string,
   projectId: string | undefined, scope: "uptodo:read" | "uptodo:write"): Promise<boolean> {
+  if (db.d1) return d1.connectionActive(db, connectionId, workspace, projectId, scope);
   const rows = await db.query(`SELECT 1 ${activeConnection} AND $4=ANY(c.scopes)`, [connectionId, workspace, projectId ?? null, scope]);
   return rows.length > 0;
 }
@@ -123,6 +143,7 @@ export interface ConnectionGrant {
 }
 
 export async function grantActive(db: Connection, grant: ConnectionGrant, owner: boolean, renew = false): Promise<boolean> {
+  if (db.d1) return !owner && d1.grantActive(db, grant, renew);
   const active = `SELECT c.id ${activeConnection} AND (m.account_id IS NULL)=$4 AND c.scopes @> $5::text[]`;
   const sql = renew ? `UPDATE cloud_connections SET expires=now()+interval '30 days', scopes=$5
     WHERE id IN (${active}) RETURNING id` : active;
@@ -132,6 +153,7 @@ export async function grantActive(db: Connection, grant: ConnectionGrant, owner:
 
 export async function approveConnection(db: Connection, membershipId: string, clientName: string,
   grant: ConnectionGrant): Promise<boolean> {
+  if (db.d1) return d1.approveConnection(db, membershipId, clientName, grant);
   const created = await db.query(`
     WITH selected AS (
       SELECT m.id,c.project_id,(${activeProjectEpoch}) AS epoch

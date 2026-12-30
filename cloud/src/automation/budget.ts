@@ -20,11 +20,14 @@ const settlement = resolution.extend({
 const lock = "SELECT pg_advisory_xact_lock(hashtextextended($1, 450288))";
 const monthAt = "date_trunc('month', $2::timestamptz AT TIME ZONE 'Asia/Kolkata')::date";
 const monthStart = `(${monthAt}::timestamp AT TIME ZONE 'Asia/Kolkata')`;
-const totals = `
-  SELECT COALESCE(sum(charged_micros) FILTER (WHERE state='settled' AND charged_at>=${monthStart}),0) AS "settledMicros",
+const monthlyTotals = (start: string, workspace: string) => `
+  SELECT COALESCE(sum(charged_micros) FILTER (WHERE state='settled' AND charged_at>=${start}),0) AS "settledMicros",
          COALESCE(sum(maximum_micros) FILTER (WHERE state='reserved'),0) AS "reservedMicros",
          COALESCE(sum(maximum_micros) FILTER (WHERE state='unresolved'),0) AS "unresolvedMicros"
-  FROM cloud_spend_attempts WHERE workspace=$1`;
+  FROM cloud_spend_attempts WHERE workspace=${workspace}`;
+const totals = monthlyTotals(monthStart, "$1");
+// Shift to India Standard Time before selecting the first day of the month.
+const d1Totals = monthlyTotals("unixepoch(?2,'unixepoch','+330 minutes','start of month','-330 minutes')", "?1");
 const balanceRow = z.object({
   settledMicros: z.coerce.number(),
   reservedMicros: z.coerce.number(),
@@ -90,7 +93,9 @@ export class SpendLedger {
   }
 
   async balance(workspace: string) {
-    const [result] = await this.db.query(totals, [ID.parse(workspace), this.clock().toISOString()]);
+    const now = this.clock();
+    const [result] = await this.db.query(this.db.d1 ? d1Totals : totals,
+      [ID.parse(workspace), this.db.d1 ? Math.floor(now.getTime() / 1000) : now.toISOString()]);
     const balance = balanceRow.parse(result);
     return { ...balance, availableMicros: Math.max(0,
       monthlyLimitMicros - balance.settledMicros - balance.reservedMicros - balance.unresolvedMicros) };

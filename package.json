@@ -14,7 +14,7 @@
     "dev": "pnpm --filter @uptodo/protocol build && pnpm --filter @uptodo/web dev",
     "cloud": "pnpm --filter @uptodo/protocol build && pnpm --filter @uptodo/cloud dev",
     "lint": "oxlint --deny-warnings web/src editor/src icons",
-    "deploy": "pnpm --filter @uptodo/cloud exec wrangler deploy --config ../wrangler.jsonc --env=\"\""
+    "deploy": "pnpm --filter @uptodo/cloud exec tsx script/deploy-d1.ts"
   },
   "devDependencies": {
     "@shadcn/lint": "0.1.0",
@@ -26,24 +26,5 @@
   },
   "dependencies": {
     "express": "5.2.1"
-  },
-  "cloudflare": {
-    "bindings": {
-      "DATABASE_URL": {
-        "description": "Connection URL for your initialized PostgreSQL database. Include sslmode=require or stricter."
-      },
-      "UPTODO_ORIGIN": {
-        "description": "Exact public HTTPS address of this Worker. Omit the trailing slash. Use https://<worker>.<subdomain>.workers.dev or your custom domain."
-      },
-      "UPTODO_REGISTRATION_KEY": {
-        "description": "Private invitation key. Generate at least 32 random characters and keep a copy for signup."
-      },
-      "UPTODO_CAPTURE_V2_KEY": {
-        "description": "Use 32 random bytes encoded as 43 base64url characters. Keep this key unchanged on upgrades."
-      },
-      "CRON_SECRET": {
-        "description": "Separate random value of at least 32 characters for scheduled maintenance."
-      }
-    }
   }
 }

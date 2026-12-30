@@ -5,6 +5,8 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { CloudLinkCapture, ID, type CloudCaptureReceipt } from "@uptodo/protocol";
 import type { Database } from "../db.js";
+import { itemRead } from "../d1/item-write.js";
+import { d1Json } from "../d1/items.js";
 import { CaptureConflict, captureLink } from "../capture.js";
 import { MediaConflict, uploadIntent, type Media } from "../enrichment/media/attachments.js";
 import { Conflict, Items, workspaceWriteLock } from "../items.js";
@@ -248,11 +250,11 @@ async function createOnce(items: Items, id: string, kind: "project" | "relation"
 }
 
 export async function importedAnalysis(db: Database, workspace: string, item: string) {
-  return (await db.query(`SELECT a.import_id AS id,a.payload FROM cloud_grok_analysis a
+  return (await itemRead(db, `SELECT a.import_id AS id,a.payload FROM cloud_grok_analysis a
     JOIN cloud_grants g ON g.workspace=a.workspace AND g.item_id=a.item_id AND g.epoch=a.epoch AND g.state='active'
     JOIN cloud_items i ON i.workspace=a.workspace AND i.id=a.item_id AND NOT i.deleted
     WHERE a.workspace=$1 AND a.item_id=$2 ORDER BY a.import_id LIMIT 100`, [ID.parse(workspace), ID.parse(item)]))
     .map(row => z.object({ id: z.uuid(), payload: analysis.extend({
       origin: z.literal("grok-bookmarked"), sourceId: label, archiveId: label,
-    }) }).parse(row));
+    }) }).parse(db.d1 ? { ...row, payload: d1Json(row.payload) } : row));
 }

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ID } from "@uptodo/protocol";
 import type { Database } from "../db.js";
 import { coverage, metadata } from "./model.js";
+import { searchEvidence } from "../d1/search.js";
 
 export const evidenceId = z.string().regex(/^[a-f0-9]{64}$/);
 const evidence = z.object({
@@ -35,7 +36,7 @@ export const joinedEvidence = `
 `;
 const matchingAttachment = `EXISTS (
   SELECT 1 FROM cloud_media m WHERE m.workspace=e.workspace AND m.item_id=e.item_id AND m.epoch=e.epoch
-    AND m.state='ready' AND m.id::text=e.coverage->>'attachmentId'
+    AND m.state='ready' AND CAST(m.id AS TEXT)=e.coverage->>'attachmentId'
 )`;
 const attachmentEvidence = "e.coverage->>'kind' IN ('transcript','ocr','pdfText')";
 export const currentEvidence = `CASE WHEN ${attachmentEvidence} THEN ${matchingAttachment} ELSE EXISTS (
@@ -47,17 +48,23 @@ export class Evidence {
   constructor(private readonly db: Database) {}
 
   async get(workspace: string, id: string) {
+    const sqlite = !!this.db.d1;
     const [row] = await this.db.query(`
       SELECT e.id,e.item_id AS "resourceId",e.source_url AS "sourceUrl",e.adapter,e.fingerprint,e.body,
         e.metadata,e.coverage,e.fetched_at AS "fetchedAt"
       FROM cloud_evidence e ${joinedEvidence}
-      WHERE e.workspace=$1 AND e.id=$2 AND
+      WHERE e.workspace=${sqlite ? "?1" : "$1"} AND e.id=${sqlite ? "?2" : "$2"} AND
         (CASE WHEN ${attachmentEvidence} THEN ${matchingAttachment} ELSE i.fields->>'url'=e.source_url END)`,
     [workspace, id]);
-    return row ? evidence.parse(row) : undefined;
+    if (!row) return;
+    return evidence.parse(sqlite ? {
+      ...row, metadata: JSON.parse(z.string().parse(row.metadata)),
+      coverage: JSON.parse(z.string().parse(row.coverage)), fetchedAt: z.number().parse(row.fetchedAt) * 1000,
+    } : row);
   }
 
   async search(workspace: string, query: string) {
+    if (this.db.d1) return z.array(hit).parse(await searchEvidence(this.db, workspace, query));
     const rows = await this.db.query(`
       WITH terms AS (
         SELECT websearch_to_tsquery('simple',$2) AS simple,websearch_to_tsquery('english',$2) AS english

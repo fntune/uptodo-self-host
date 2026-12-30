@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { CloudCaptureReceipt, CloudLinkCapture } from "@uptodo/protocol";
 import type { Connection, Database, Statement } from "./db.js";
-import { Fields, Items, type Kind, workspaceWriteLock } from "./items.js";
+import { Fields, Items, type Kind, withWorkspaceWrite } from "./items.js";
 import { canonicalId, captureHash, enqueueSource, grantFor, nextCursor, recordGrant } from "./grants.js";
+import { itemWrite } from "./d1/item-write.js";
+import { d1Boolean, d1Json } from "./d1/items.js";
 import { workspaceProtocol } from "./workspace.js";
 
 const receiptRow = CloudCaptureReceipt.omit({ durability: true, delivery: true }).extend({ requestHash: z.string() });
@@ -53,9 +55,8 @@ async function replayLink(tx: Connection, workspace: string, requestId: string, 
 }
 
 export async function captureLink(db: Database, key: string, request: CloudLinkCapture, guard?: Statement): Promise<CloudCaptureReceipt> {
-  return db.transaction(async tx => {
-    const { workspaceId, requestId } = request;
-    await tx.query(workspaceWriteLock, [workspaceId]);
+  const { workspaceId, requestId } = request;
+  return withWorkspaceWrite(db, workspaceId, async tx => {
     if (guard && !(await tx.query(guard.text, guard.params)).length) throw new CaptureAuthorizationExpired();
     const saved = await replayLink(tx, workspaceId, requestId, key, () => request);
     if (saved) return saved;
@@ -81,8 +82,7 @@ export async function captureClient(db: Database, workspace: string, key: string
   const { requestId: originalId, kind, fields, link } = capture;
   const requestId = originalId.toLowerCase();
   const items = new Items(db, workspace);
-  return db.transaction(async tx => {
-    await tx.query(workspaceWriteLock, [workspace]);
+  return withWorkspaceWrite(db, workspace, async tx => {
     const protocol = await workspaceProtocol(tx, workspace);
     const exact = await items.get(originalId, tx);
     const previous = exact ?? (originalId === requestId ? undefined : await items.get(requestId, tx));
@@ -94,7 +94,7 @@ export async function captureClient(db: Database, workspace: string, key: string
           SELECT fields FROM cloud_revisions WHERE workspace=$1 AND item_id=$2 ORDER BY version LIMIT 1
         ) END AS fields FROM cloud_items WHERE workspace=$1 AND id=$2
       `, [workspace, previous.id]);
-      const original = originalItem.parse(row);
+      const original = originalItem.parse(tx.d1 && row?.fields != null ? { ...row, fields: d1Json(row.fields) } : row);
       // Captures made before the digest retain only the original item projection in their oldest revision.
       const matches = original.hash === null
         ? JSON.stringify(itemContent(previous.kind, original.fields ?? previous.fields)) === JSON.stringify(itemContent(kind, fields))
@@ -108,7 +108,7 @@ export async function captureClient(db: Database, workspace: string, key: string
       return { receipt: await writeLink(tx, key, CloudLinkCapture.parse(link)), protocol, reused: false };
     }
     const item = await items.putLocked(tx, requestId, { kind, fields, expectedVersion: 0, deleted: false });
-    if (hash) await tx.query("UPDATE cloud_items SET capture_request_hash=$3 WHERE workspace=$1 AND id=$2", [workspace, requestId, hash]);
+    if (hash) await itemWrite(tx, "UPDATE cloud_items SET capture_request_hash=$3 WHERE workspace=$1 AND id=$2", [workspace, requestId, hash]);
     return { item, protocol, reused: false };
   });
 }
@@ -123,7 +123,9 @@ async function writeLink(tx: Connection, key: string, request: CloudLinkCapture)
     LEFT JOIN cloud_items item ON item.workspace=source.workspace AND item.id=source.item_id
     WHERE source.workspace=$1 AND source.identity_hash=$2
   `, [workspaceId, sourceHash]);
-  const source = row ? sourceRow.parse(row) : undefined;
+  const source = row && sourceRow.parse(tx.d1
+    ? { ...row, revoked: d1Boolean(row.revoked), deleted: row.deleted === null ? null : d1Boolean(row.deleted) }
+    : row);
   const itemId = source?.item_id ?? provisionalItemId ?? randomUUID();
   const grant = await grantFor(tx, workspaceId, itemId);
   if (source && (source.revoked || source.deleted !== false || grant?.state !== "active")) {
@@ -142,7 +144,7 @@ async function writeLink(tx: Connection, key: string, request: CloudLinkCapture)
       const [occupied] = await tx.query("SELECT 1 FROM cloud_items WHERE workspace=$1 AND id=$2", [workspaceId, provisionalItemId]);
       if (occupied || (provisionalGrant && canonical !== itemId)) throw new CaptureConflict("requestMismatch");
     }
-    if (itemId !== provisionalItemId) await tx.query(`
+    if (itemId !== provisionalItemId) await itemWrite(tx, `
       INSERT INTO cloud_capture_aliases(workspace,id,item_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING
     `, [workspaceId, provisionalItemId, itemId]);
   }
@@ -152,26 +154,26 @@ async function writeLink(tx: Connection, key: string, request: CloudLinkCapture)
   const grantEpoch = grant?.epoch ?? 1;
   const disposition = source ? "addedCapture" : "created";
   if (source) {
-    await tx.query(`
+    await itemWrite(tx, `
       INSERT INTO cloud_revisions(workspace,item_id,version,fields)
       SELECT workspace,id,version,fields FROM cloud_items WHERE workspace=$1 AND id=$2
     `, [workspaceId, itemId]);
-    await tx.query("UPDATE cloud_items SET version=$3,updated_at=now() WHERE workspace=$1 AND id=$2", [workspaceId, itemId, version]);
+    await itemWrite(tx, `UPDATE cloud_items SET version=$3,updated_at=${tx.d1 ? "unixepoch()" : "now()"} WHERE workspace=$1 AND id=$2`, [workspaceId, itemId, version]);
   } else {
     const fields = { title: captureTitle(title, original), body: userNote, url: original, inbox: true, tags, sourceId };
-    await tx.query(`
-      INSERT INTO cloud_items(workspace,id,kind,fields,version) VALUES($1,$2,'resource',$3::jsonb,$4)
+    await itemWrite(tx, `
+      INSERT INTO cloud_items(workspace,id,kind,fields,version) VALUES($1,$2,'resource',$3,$4)
     `, [workspaceId, itemId, JSON.stringify(fields), version]);
-    await tx.query("INSERT INTO cloud_capture_sources(workspace,identity_hash,item_id) VALUES($1,$2,$3)", [workspaceId, sourceHash, itemId]);
+    await itemWrite(tx, "INSERT INTO cloud_capture_sources(workspace,identity_hash,item_id) VALUES($1,$2,$3)", [workspaceId, sourceHash, itemId]);
     await enqueueSource(tx, workspaceId, itemId, grantEpoch, original);
   }
   await recordGrant(tx, workspaceId, itemId, { epoch: grantEpoch, state: "active", cursor: version, frozenVersion: null, preservationId: null });
 
   const occurrenceId = randomUUID();
-  await tx.query(`
-    INSERT INTO cloud_capture_occurrences(workspace,id,item_id,payload) VALUES($1,$2,$3,$4::jsonb)
+  await itemWrite(tx, `
+    INSERT INTO cloud_capture_occurrences(workspace,id,item_id,payload) VALUES($1,$2,$3,$4)
   `, [workspaceId, occurrenceId, itemId, JSON.stringify(linkPayload(request))]);
-  await tx.query(`
+  await itemWrite(tx, `
     INSERT INTO cloud_capture_receipts(workspace,request_id,request_hash,occurrence_id,item_id,disposition,grant_epoch,version)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8)
   `, [workspaceId, requestId, linkHash(key, request, request.grantEpoch), occurrenceId, itemId, disposition, grantEpoch, version]);

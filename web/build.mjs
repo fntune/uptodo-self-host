@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 
 function hostingGuide(source, template = "https://github.com/fntune/uptodo-self-host") {
-  if (!template) return source;
+  if (!template) return source.replace("<!-- Cloudflare template -->",
+    "<p>Use a copy of the Cloudflare D1 template or follow the <a href=\"#setup\">PostgreSQL instructions</a>.</p>");
   // The publisher must verify public access. Never link the private application repository.
   const repo = template.replace(/(?:\.git)?\/?$/i, "");
   const github = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/i;
@@ -16,15 +17,11 @@ function hostingGuide(source, template = "https://github.com/fntune/uptodo-self-
   const deploy = new URL("https://deploy.workers.cloudflare.com/");
   deploy.searchParams.set("url", repo);
   const button = `<a class="button primary" href="${deploy.href}" rel="noreferrer">Deploy to Cloudflare</a>`;
-  const schema = github.test(repo) ? `${repo}/blob/main/schema.sql` : `${repo}/-/blob/main/schema.sql`;
   return source
     .replace('<a class="button primary" href="#setup">Set up Cloudflare</a>',
-      `${button}<a class="button" href="#setup">Setup steps</a>`)
-    .replace("<!-- Server template -->", `<p>For the dashboard setup, run <a href="${schema}" rel="noreferrer">schema.sql</a> in a new PostgreSQL database. Follow the <a href="${repo}" rel="noreferrer">server template</a> to generate three private keys. You can skip the terminal setup below and <a href="#cloudflare">continue to Cloudflare</a>.</p>`)
-    .replace("<!-- Cloudflare template -->", `<h3>Deploy in the Cloudflare dashboard</h3>
-        <p>Choose a new repository and Worker. Enter the database URL, HTTPS address and three keys as Worker secrets. Use the values from <code>secrets.json</code> if you used the terminal setup. Check the bucket, queue and schedule. Then <a href="#connect">create your account</a>.</p>
-        ${button}
-        <h3>Or deploy from the terminal</h3>`);
+      `${button}<a class="button" href="#cloudflare">Setup steps</a>`)
+    .replace("<!-- Cloudflare template -->",
+      `${button}<p>Use the <a href="${repo}" rel="noreferrer">public server template</a> for a new installation.</p>`);
 }
 
 const { values: { output } } = parseArgs({ options: { output: { type: "string", default: "../public" } } });

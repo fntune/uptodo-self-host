@@ -1,10 +1,9 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { check, connect, json, register, revoke, verifyCapture, verifyDelivery } from "./smoke-client.js";
 import { database } from "../src/db.js";
 import { secret } from "../src/auth.js";
 
@@ -38,10 +37,7 @@ const workspace = `validation-${randomUUID()}`;
 const db = database(input.DATABASE_URL, input.DATABASE_DRIVER);
 let clientId = "";
 const client = new Client({ name: "UpTodo deployment verification", version: "1" });
-async function json(path: string, body: unknown) { return fetch(`${origin}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), redirect: "manual" }); }
-function check(condition: boolean, message: string): asserts condition { if (!condition) throw new Error(message); }
-
-async function verifyDelivery(requestId: string) {
+async function verifyQueue(requestId: string) {
   const expected = new Set([requestId]);
   if (staging) {
     // The capture must exist in the connected test database before seeding this disposable workspace.
@@ -52,79 +48,31 @@ async function verifyDelivery(requestId: string) {
     check(extra.length === 92, "The staging database does not contain the test capture.");
     for (const row of extra) expected.add(z.string().parse(row.id));
   }
-  const start = await client.callTool({ name: "start_research", arguments: { requestId: randomUUID(), query: "lighthouse" } });
-  const job = z.object({ id: z.uuid(), state: z.enum(["queued", "running", "completed"]) }).parse(start.structuredContent);
-  // The remote MCP transport has no completion callback. Wait once, then require a terminal result.
-  if (job.state !== "completed") await delay(local ? 5_000 : 45_000);
-  const completed = z.object({
-    id: z.literal(job.id), state: z.literal("completed"), omitted: z.literal(0),
-    results: z.array(z.object({ id: z.string() })), nextCursor: z.string().optional(),
-  });
-  async function page(cursor?: string) {
-    const reply = await client.callTool({ name: "research_status", arguments: { jobId: job.id, cursor } });
-    const result = completed.safeParse(reply.structuredContent);
-    check(result.success, "The queue did not deliver a complete search. Check the consumer and retry.");
-    for (const row of result.data.results) check(expected.delete(row.id), "Unexpected or duplicate search result.");
-    return result.data;
-  }
-  const first = await page();
-  check(first.results.length === (staging ? 50 : 1), "Incorrect first page size.");
-  if (staging) {
-    check(!!first.nextCursor, "Missing second search page.");
-    const second = await page(first.nextCursor);
-    check(second.results.length === 43 && !second.nextCursor, "Incorrect second page.");
-  } else check(!first.nextCursor, "Unexpected additional page.");
-  check(!expected.size, "Background search missed test records.");
-  console.log(staging ? "Queue delivered 93 unique matches in pages of 50 and 43." : "Queue delivered the test capture.");
+  await verifyDelivery(client, expected, local);
 }
 try {
   check((await fetch(`${origin}/health`)).status === 200, "Health check failed");
-  check((await json("/mcp", {})).status === 401, "MCP must require authentication");
+  check((await json(origin, "/mcp", {})).status === 401, "MCP must require authentication");
   const credentials = { workspace, username, password };
   if (staging) {
-    const blocked = await json("/api/device", { ...credentials, action: "signup" });
+    const blocked = await json(origin, "/api/device", { ...credentials, action: "signup" });
     check(blocked.status === 401, `Expected refusal without an invitation. Received HTTP ${blocked.status}.`);
   }
-  const login = await json("/api/device", { ...credentials, action: username ? "signup" : undefined, registrationKey: input.UPTODO_REGISTRATION_KEY });
+  const login = await json(origin, "/api/device", { ...credentials, action: username ? "signup" : undefined, registrationKey: input.UPTODO_REGISTRATION_KEY });
   check(login.ok, `Device registration failed with HTTP ${login.status}.`);
   const session = z.object({ token: z.string().min(1), workspace: z.literal(workspace) });
   const device = session.parse(await login.json());
   if (staging) {
-    const web = await json("/api/session", credentials);
+    const web = await json(origin, "/api/session", credentials);
     check(web.ok, `Web sign-in failed with HTTP ${web.status}.`);
     session.parse(await web.json());
   }
-  const registration = await json("/register", { client_name: "Deployment verification", redirect_uris: ["http://127.0.0.1/callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] });
-  check(registration.ok, `Client registration failed with HTTP ${registration.status}.`);
-  const registered = z.object({ client_id: z.string() }).parse(await registration.json());
-  clientId = registered.client_id;
-  const verifier = secret(), challenge = createHash("sha256").update(verifier).digest("base64url");
-  const query = new URLSearchParams({ client_id: clientId, response_type: "code", redirect_uri: "http://127.0.0.1/callback", code_challenge: challenge, code_challenge_method: "S256", resource: `${origin}/mcp`, scope: "uptodo:read uptodo:write" });
-  const auth = await fetch(`${origin}/authorize?${query}`, { redirect: "manual" }); check(auth.status === 302, "Authorization failed");
-  const id = new URL(auth.headers.get("location")!, origin).searchParams.get("id")!;
-  const consent = await fetch(`${origin}/consent`, { method: "POST", redirect: "manual", headers: { "Content-Type": "application/x-www-form-urlencoded", Cookie: auth.headers.get("set-cookie")!.split(";")[0], Origin: origin }, body: new URLSearchParams({ id, workspace, ...(username ? { username } : {}), password, decision: "allow" }) });
-  check(consent.status === 302, `Consent failed with HTTP ${consent.status}.`);
-  const code = new URL(consent.headers.get("location")!).searchParams.get("code")!;
-  const response = await fetch(`${origin}/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", client_id: clientId, code, code_verifier: verifier, redirect_uri: "http://127.0.0.1/callback", resource: `${origin}/mcp` }) });
-  check(response.status === 200, "Token exchange failed");
-  const grant = z.object({ access_token: z.string() }).parse(await response.json());
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${grant.access_token}` } } }));
-  const requestId = randomUUID();
-  check(!(await client.callTool({ name: "capture", arguments: { requestId, kind: "note", title: "Verification fixture", body: "A lighthouse guides a fictional expedition." } })).isError, "Remote capture failed");
-  const found = await client.callTool({ name: "search", arguments: { query: "lighthouse" } });
-  check(z.object({ results: z.array(z.object({
-    id: z.literal(requestId), snippet: z.literal("A lighthouse guides a fictional expedition."),
-  })).length(1) }).safeParse(found.structuredContent).success, "Remote search missed the capture or changed its excerpt");
-  check(JSON.stringify(await client.callTool({ name: "fetch", arguments: { id: requestId } })).includes("fictional expedition"), "Source fetch failed");
-  const downloaded = await fetch(`${origin}/api/items?after=0`, { headers: { Authorization: `Bearer ${device.token}` } });
-  check(JSON.stringify(await downloaded.json()).includes(requestId), "Native change feed missed the remote capture");
-  if (features.research) await verifyDelivery(requestId);
+  clientId = await register(origin);
+  const access = await connect(client, origin, clientId, credentials);
+  const requestId = await verifyCapture(client, origin, device.token);
+  if (features.research) await verifyQueue(requestId);
   if (staging) {
-    const revoke = await fetch(`${origin}/revoke`, { method: "POST", redirect: "error",
-      body: new URLSearchParams({ client_id: clientId, token: grant.access_token, token_type_hint: "access_token" }) });
-    check(revoke.ok, `Revocation failed with HTTP ${revoke.status}.`);
-    const revoked = await fetch(`${origin}/mcp`, { method: "POST", redirect: "error", headers: { Authorization: `Bearer ${grant.access_token}` } });
-    check(revoked.status === 401, "The server accepted a revoked token.");
+    await revoke(origin, clientId, access);
     console.log("Passed invitation, web sign-in and revocation checks.");
   }
 } finally {

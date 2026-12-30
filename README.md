@@ -1,37 +1,31 @@
 # UpTodo server
 
-Run the UpTodo web workspace, API, remote MCP tools and background searches in your own account. This repository contains the server and its browser client. The native apps are distributed separately.
+Run the web app, API, remote MCP tools and background searches in your own Cloudflare account. The native apps are distributed separately.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2Ffntune%2Fuptodo-self-host)
 
-## Before you deploy
+## Install a new server
 
-1. Enable R2 and Queues in your Cloudflare account. Choose a new Worker name. Use a separate private bucket and queue for each installation.
-2. Create an empty PostgreSQL 17 or 18 database. Run [schema.sql](schema.sql) in the database provider's SQL editor. Use a TLS connection URL with a username, password and database name.
-3. Choose the exact public address, for example `https://uptodo-self-host.example.workers.dev`. Use your own Worker name and Workers subdomain. Omit the trailing slash.
-4. Generate three separate private keys. Run the command below three times. Save the results in a password manager. Give one key to each of the last three fields in the table.
+1. Enable R2 and Queues in your Cloudflare account. Select **Deploy to Cloudflare**. Choose your Git account, a new repository and a new Worker.
+2. Use the default build and deployment commands. Confirm a new D1 database, two separate private R2 buckets and a research queue. Never enable public access to either bucket.
+3. Wait for deployment to finish. The installer creates the database tables and generates the keys. It opens `/health` on your Worker to start setup. If necessary, open that path yourself and check for `ok`.
 
-```sh
-node -p "require('node:crypto').randomBytes(32).toString('base64url')"
-```
+## Create your account
 
-## Deploy
+In Cloudflare, check which R2 bucket the Worker uses for `SETUP`. Open that private bucket and download `UPTODO-SETUP.txt`. Keep this file private. Anyone with it can create the first account.
 
-Open **Deploy to Cloudflare**. Select your Git account and a new repository. Check the Worker address, bucket and queue. Use the detected build and deployment commands. Enter these values as **Worker secrets**. Keep them out of Git and build logs.
+- **Web only** — Open the link in the file. Check the server address. Choose **Generate a new workspace ID**. Enter your username and password. Select **Connect workspace**. Save your username, password and workspace ID.
+- **Mac, iPhone or iPad** — Create the account on your first device. Open **Settings → Web & MCP access → Your own server**. Enter the Worker address and select **Create account**. Copy the separate key from the file into **Registration key**. To use the same workspace in a browser, open `/app` on the Worker. Sign in with the workspace ID from the device.
 
-| Secret | Value |
-| --- | --- |
-| `DATABASE_URL` | PostgreSQL connection URL with `sslmode=require` or stricter |
-| `UPTODO_ORIGIN` | Exact public HTTPS address |
-| `UPTODO_REGISTRATION_KEY` | Invitation key for signup |
-| `UPTODO_CAPTURE_V2_KEY` | Stable key for recognizing saved sources. Keep the original for upgrades |
-| `CRON_SECRET` | Private key for maintenance |
+The link and key work once and expire after 24 hours. Before signup, open `/health` to replace a missing or expired file. If setup stopped during file creation, wait one minute and try again. After signup, the Worker closes registration and deletes the setup file. Delete your downloaded copy. If the connection stopped after signup, sign in with your saved account details.
 
-Wait for the build to finish. Attach your domain if you specified a custom address. Open `/health` and check for `ok`. Confirm that `/api/capabilities` reports required registration keys, research and attachments. Check that the private R2 bucket, queue consumer and daily schedule are present.
+## Updates and PostgreSQL
 
-Open `/app` and choose **On this browser → Your own server → Create account**. Use your registration key. To share a workspace with an Apple device, create the account there first and use the same workspace ID on the web.
+Keep the original database, buckets, queue and capture key when you update this server. The Worker uses `DB` for D1, `MEDIA` for attachments, `SETUP` for initial registration and `RESEARCH` for queued searches.
 
-See the [hosting guide](docs/HOSTING.md) for installation from a terminal, Vercel, tests and upgrades. See [remote MCP](docs/REMOTE_MCP.md) for agent access. UpTodo charges no self-hosting fee. Your providers can charge for usage.
+Keep existing PostgreSQL installations on PostgreSQL. The button creates a new D1 installation and does not transfer your data. For a manual Cloudflare deployment with PostgreSQL, use `wrangler.postgres.jsonc`. Vercel also uses PostgreSQL. See the [hosting guide](docs/HOSTING.md) for terminal commands and [remote MCP](docs/REMOTE_MCP.md) for agent access.
+
+UpTodo charges no self-hosting fee. Your providers can charge for usage.
 
 ## License
 
