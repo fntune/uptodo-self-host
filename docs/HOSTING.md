@@ -15,7 +15,7 @@ Keep the Worker name, account subdomain, D1 database, private media bucket and c
 ## Install from the Vercel dashboard
 
 1. Select **Deploy to Vercel** in the [hosting guide](https://uptodo.ai/hosting#vercel) or the [public server template](https://github.com/fntune/uptodo-self-host). Choose your personal Git account and a new repository.
-2. Select a new Neon Free database and a new **private** Vercel Blob store. Review the resources and confirm in Vercel.
+2. Select a new Neon Free database and a new **private** Vercel Blob store. Keep the [default Neon credentials](https://neon.com/docs/guides/vercel-managed-integration). The optional token authentication mode cannot run migrations during the build. Vercel provides the database connection and temporary credentials for Blob storage. Review and confirm both connections.
 3. Wait for the production deployment. It creates the PostgreSQL tables and generates the keys. You do not need to enter keys or run terminal commands.
 4. Open the private Blob store in your Vercel project. Download `UPTODO-SETUP.txt` to create your account.
 

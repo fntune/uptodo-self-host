@@ -14,7 +14,8 @@ export async function initializeVercel(db: Database, projectId: string): Promise
       SELECT to_regclass('cloud_vercel_installation') IS NOT NULL AS installed,
         EXISTS (
           SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+          -- The Marketplace can provision Neon Auth before the first application build.
+          WHERE n.nspname !~ '^pg_' AND n.nspname NOT IN ('information_schema','neon_auth')
             AND c.relkind IN ('r','p','f','v','m','S')
             AND NOT EXISTS (
               SELECT 1 FROM pg_depend d WHERE d.classid='pg_class'::regclass AND d.objid=c.oid AND d.deptype='e'

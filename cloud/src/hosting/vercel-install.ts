@@ -9,7 +9,7 @@ const installation = z.object({
   VERCEL_PROJECT_ID: z.string().regex(/^prj_[a-zA-Z0-9_-]+$/),
   VERCEL_PROJECT_PRODUCTION_URL: z.string().regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/, hostname: /\.neon\.tech$/ }),
-  BLOB_READ_WRITE_TOKEN: z.string().min(1),
+  BLOB_STORE_ID: z.string().regex(/^store_[a-zA-Z0-9_-]+$/),
 });
 
 export function vercelMode(env: NodeJS.ProcessEnv) {
@@ -28,6 +28,7 @@ export function installationTarget(env: NodeJS.ProcessEnv) {
   }
   const settings = result.data;
   const url = new URL(settings.DATABASE_URL);
+  if (!url.password) throw new Error("Select the standard Neon database credentials so the production build can run migrations.");
   if (!["require", "verify-ca", "verify-full"].includes(url.searchParams.get("sslmode") ?? "")) {
     throw new Error("The Neon connection must require TLS.");
   }
@@ -35,15 +36,16 @@ export function installationTarget(env: NodeJS.ProcessEnv) {
     projectId: settings.VERCEL_PROJECT_ID,
     origin: "https://" + settings.VERCEL_PROJECT_PRODUCTION_URL,
     db: database(settings.DATABASE_URL),
-    setupStore: invitationFile(settings.BLOB_READ_WRITE_TOKEN),
+    setupStore: invitationFile(settings.BLOB_STORE_ID),
   };
 }
 
-function invitationFile(token: string): SetupStore {
+// The SDK reads the current Vercel project identity for each operation.
+function invitationFile(storeId: string): SetupStore {
   return {
     async head() {
       try {
-        return (await head(setupFile, { token })).etag;
+        return (await head(setupFile, { storeId })).etag;
       } catch (error) {
         if (error instanceof BlobNotFoundError) return;
         throw error;
@@ -52,7 +54,7 @@ function invitationFile(token: string): SetupStore {
     async put(contents, previous) {
       try {
         const result = await put(setupFile, contents, {
-          token, access: "private", contentType: "text/plain; charset=utf-8", addRandomSuffix: false,
+          storeId, access: "private", contentType: "text/plain; charset=utf-8", addRandomSuffix: false,
           ...(previous ? { ifMatch: previous } : { allowOverwrite: false }),
         });
         return result.etag;
@@ -61,6 +63,6 @@ function invitationFile(token: string): SetupStore {
         throw error;
       }
     },
-    async remove() { await del(setupFile, { token }); },
+    async remove() { await del(setupFile, { storeId }); },
   };
 }

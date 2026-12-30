@@ -67,6 +67,16 @@ it("migrates just the selected project and keeps the capture key and invitation 
   await expect(readVercel(db, project)).rejects.toThrow("original database");
 }, 15000);
 
+it("preserves provider tables when the Marketplace enabled Neon Auth", async context => {
+  const { db } = fixture(context);
+  await db.query("CREATE SCHEMA neon_auth");
+  await db.query('CREATE TABLE neon_auth."user" (id integer PRIMARY KEY)');
+  await db.query('INSERT INTO neon_auth."user" VALUES (1)');
+  await initializeVercel(db, project);
+  expect(await db.query('SELECT id FROM neon_auth."user"')).toEqual([{ id: 1 }]);
+  expect(await db.query("SELECT count(*)::int AS n FROM cloud_accounts")).toEqual([{ n: 0 }]);
+});
+
 it("leaves a database with pre-existing user tables unchanged", async context => {
   const { db } = fixture(context);
   await db.query("CREATE TABLE previous_installation(id integer PRIMARY KEY)");

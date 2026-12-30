@@ -15,7 +15,7 @@ Run the web app, API, remote MCP tools and background searches in your own Cloud
 ## Vercel with Neon
 
 1. Select **Deploy to Vercel**. Choose your personal Git account and a new repository. Use [Vercel Hobby](https://vercel.com/docs/plans/hobby) only for personal, noncommercial projects.
-2. Choose a new Neon Free database and a new **private** Vercel Blob store. Review the resources and confirm in Vercel.
+2. Choose a new Neon Free database and a new **private** Vercel Blob store. Keep the default database credentials so the build can create tables. Review the resources and confirm in Vercel.
 3. Wait for the production deployment. It creates the tables and generates the keys. You do not need to enter any keys.
 4. Download `UPTODO-SETUP.txt` from the private Blob store in your Vercel project.
 

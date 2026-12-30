@@ -8,6 +8,7 @@
   "regions": ["sin1"],
   "buildCommand": "pnpm build && pnpm --filter @uptodo/cloud exec tsx script/vercel-build.ts",
   "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/app" },
     { "source": "/", "has": [{ "type": "host", "value": "app.uptodo.ai" }], "destination": "/app.html" },
     { "source": "/app", "destination": "/app.html" },
     { "source": "/hosting", "destination": "/hosting.html" },

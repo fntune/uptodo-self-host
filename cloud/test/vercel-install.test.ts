@@ -5,7 +5,7 @@ const production = {
   VERCEL: "1", VERCEL_ENV: "production", VERCEL_PROJECT_ID: "prj_unit",
   VERCEL_PROJECT_PRODUCTION_URL: "my-server.vercel.app",
   DATABASE_URL: "postgresql://user:private@ep-example.neon.tech/db?sslmode=require",
-  BLOB_READ_WRITE_TOKEN: "test-only",
+  BLOB_STORE_ID: "store_test",
 } satisfies NodeJS.ProcessEnv;
 
 it("uses the stable production address for a new installation", () => {
@@ -35,6 +35,7 @@ it("reports missing connections without copying private values into the build lo
   }
   expect(() => installationTarget({ ...production, VERCEL_PROJECT_PRODUCTION_URL: "example.org/app" })).toThrow("VERCEL_PROJECT_PRODUCTION_URL");
   expect(() => installationTarget({ ...production, DATABASE_URL: production.DATABASE_URL.replace("require", "disable") })).toThrow("TLS");
+  expect(() => installationTarget({ ...production, DATABASE_URL: production.DATABASE_URL.replace(":private@", "@") })).toThrow("Neon database credentials");
   expect(() => installationTarget({ ...production, DATABASE_URL: "postgresql://user:private@localhost/other" }))
     .toThrow(/^Check .* DATABASE_URL$/);
 });
